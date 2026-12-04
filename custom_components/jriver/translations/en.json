@@ -155,6 +155,12 @@
     },
     "wol_unavailable": {
       "message": "The Wake on LAN integration is not set up."
+    },
+    "unknown_key": {
+      "message": "JRiver has no file with the key {key}."
+    },
+    "server_unreachable": {
+      "message": "{server} can't be reached."
     }
   },
   "options": {
@@ -391,6 +397,72 @@
         }
       },
       "name": "Wake the media server"
+    },
+    "list_movies": {
+      "name": "List movies",
+      "description": "Returns one page of the movies in the library.",
+      "fields": {
+        "entity_id": {
+          "name": "Entity",
+          "description": "A JRiver media player belonging to the server."
+        },
+        "sort": {
+          "name": "Sort",
+          "description": "Newest import first (recent) or A to Z (title)."
+        },
+        "genre": {
+          "name": "Genre",
+          "description": "Only return movies in this genre."
+        },
+        "offset": {
+          "name": "Offset",
+          "description": "The number of movies to skip."
+        },
+        "limit": {
+          "name": "Limit",
+          "description": "The maximum number of movies to return."
+        },
+        "poster_width": {
+          "name": "Poster width",
+          "description": "The width of the box each poster must fit in, in pixels."
+        },
+        "poster_height": {
+          "name": "Poster height",
+          "description": "The height of the box each poster must fit in, in pixels."
+        }
+      }
+    },
+    "get_movie": {
+      "name": "Get movie details",
+      "description": "Returns the details of a single video.",
+      "fields": {
+        "entity_id": {
+          "name": "Entity",
+          "description": "A JRiver media player belonging to the server."
+        },
+        "key": {
+          "name": "Key",
+          "description": "The JRiver file key."
+        },
+        "poster_width": {
+          "name": "Poster width",
+          "description": "The width of the box each poster must fit in, in pixels."
+        },
+        "poster_height": {
+          "name": "Poster height",
+          "description": "The height of the box each poster must fit in, in pixels."
+        }
+      }
+    },
+    "list_genres": {
+      "name": "List movie genres",
+      "description": "Returns the genres that have at least one movie.",
+      "fields": {
+        "entity_id": {
+          "name": "Entity",
+          "description": "A JRiver media player belonging to the server."
+        }
+      }
     }
   }
 }

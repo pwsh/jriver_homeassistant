@@ -50,6 +50,21 @@ MAX_PLAYLIST_ENTRIES: Final = 500
 # how many upcoming entries are exposed as an attribute on the playlist sensor
 NEXT_UP_COUNT: Final = 10
 
+# how long the list of movies is kept before it is reloaded (seconds)
+MOVIES_REFRESH_INTERVAL: Final = 300
+# the fields needed to list movies, kept short as every movie is loaded
+MOVIE_LIST_FIELDS: Final = ["Date Imported", "Genre", "Image File"]
+MOVIE_DETAIL_FIELDS: Final = [
+    *MOVIE_LIST_FIELDS,
+    "Date",
+    "Date (year)",
+    "Description",
+]
+MAX_MOVIES_PER_PAGE: Final = 24
+MAX_DESCRIPTION_LENGTH: Final = 400
+MIN_POSTER_SIZE: Final = 32
+MAX_POSTER_SIZE: Final = 800
+
 
 class TurnOffBehaviour(StrEnum):
     """What media_player.turn_off should do."""
@@ -74,6 +89,9 @@ KIND_AUDIO_DIRECT: Final = "audio_direct"
 SERVICE_WAKE: Final = "wake"
 SERVICE_GET_PLAYLIST: Final = "get_playlist"
 SERVICE_SEARCH: Final = "search"
+SERVICE_LIST_MOVIES: Final = "list_movies"
+SERVICE_GET_MOVIE: Final = "get_movie"
+SERVICE_LIST_GENRES: Final = "list_genres"
 SERVICE_ADD_SEARCH: Final = "append_search_results_to_playlist"
 SERVICE_PLAY_PLAYLIST: Final = "play_playlist"
 SERVICE_PLAY_SEARCH: Final = "play_search"
@@ -104,3 +122,9 @@ ATTR_CURRENT: Final = "current"
 ATTR_PRESET: Final = "preset"
 ATTR_FIELDS: Final = "fields"
 ATTR_LIMIT: Final = "limit"
+ATTR_SORT: Final = "sort"
+ATTR_GENRE: Final = "genre"
+ATTR_OFFSET: Final = "offset"
+ATTR_KEY: Final = "key"
+ATTR_POSTER_WIDTH: Final = "poster_width"
+ATTR_POSTER_HEIGHT: Final = "poster_height"

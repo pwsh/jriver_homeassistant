@@ -6,6 +6,7 @@ import pytest
 
 from custom_components.jriver.mcws import (
     AudioPath,
+    CannotConnectError,
     KeyCommand,
     LibraryField,
     PlaybackState,
@@ -19,7 +20,7 @@ from custom_components.jriver.mcws import (
 )
 from custom_components.jriver.mcws.mcc import MCC
 
-from .conftest import OK
+from .conftest import FAILURE, OK
 
 ALIVE = """<Response Status="OK">
 <Item Name="RuntimeGUID">{123456-7890}</Item>
@@ -510,6 +511,61 @@ async def test_play_file_and_item(fake, make_server) -> None:
     params = fake.params("File/GetInfo")
     assert params["Action"] == "Play"
     assert params["PlayMode"] == "Add"
+
+
+async def test_get_file(fake, make_server) -> None:
+    """A single file is looked up by key."""
+    fake.set("File/GetInfo", '[{"Key": 18234, "Name": "X"}]', content_type="application/json")
+    ms = await make_server()
+    assert await ms.get_file("18234", fields=["Genre"]) == {"Key": 18234, "Name": "X"}
+    params = fake.params("File/GetInfo")
+    assert params["File"] == "18234"
+    assert params["Action"] == "JSON"
+    assert "Genre" in params["Fields"].split(",")
+
+
+@pytest.mark.parametrize(
+    ("body", "status"),
+    [
+        ("[]", 200),
+        ("[{}]", 200),
+        ('[{"Key": -1}]', 200),
+        (FAILURE, 200),
+        ('<Response Status="Failure" Information="No such file"/>', 500),
+    ],
+)
+async def test_get_file_unknown_key(fake, make_server, body: str, status: int) -> None:
+    """However the server reports a missing file, the result is None."""
+    fake.set("File/GetInfo", body, status=status)
+    ms = await make_server()
+    assert await ms.get_file("999") is None
+
+
+async def test_get_file_image(fake, make_server) -> None:
+    """Artwork is returned as bytes, using the session's credentials not a token."""
+    fake.set("File/GetImage", "image-bytes", content_type="image/jpeg")
+    ms = await make_server()
+    assert await ms.get_file_image(18234) == b"image-bytes"
+    params = fake.params("File/GetImage")
+    assert params["File"] == "18234"
+    assert params["Type"] == "Full"
+    assert "Token" not in params
+
+
+@pytest.mark.parametrize("status", [404, 500])
+async def test_get_file_image_missing(fake, make_server, status: int) -> None:
+    """Missing artwork is None, not a connection failure."""
+    fake.set("File/GetImage", FAILURE, status=status)
+    ms = await make_server()
+    assert await ms.get_file_image(18234) is None
+
+
+async def test_get_file_image_unreachable(fake, make_server) -> None:
+    """Other HTTP failures are still connection failures."""
+    fake.set("File/GetImage", FAILURE, status=503)
+    ms = await make_server()
+    with pytest.raises(CannotConnectError):
+        await ms.get_file_image(18234)
 
 
 async def test_browse_children(fake, make_server) -> None:

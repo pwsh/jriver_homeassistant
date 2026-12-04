@@ -37,8 +37,17 @@
     "append_search_results_to_playlist": {
       "service": "mdi:playlist-plus"
     },
+    "get_movie": {
+      "service": "mdi:movie-open-outline"
+    },
     "get_playlist": {
       "service": "mdi:playlist-music"
+    },
+    "list_genres": {
+      "service": "mdi:tag-multiple"
+    },
+    "list_movies": {
+      "service": "mdi:movie-open"
     },
     "load_dsp_preset": {
       "service": "mdi:equalizer"

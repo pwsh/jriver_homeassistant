@@ -12,10 +12,15 @@ import logging
 import time
 from xml.etree import ElementTree
 
+from aiohttp import ClientResponse, ClientResponseError
+
 from .browse import BrowseRule
 from .connection import (
+    CannotConnectError,
     MediaServerConnection,
+    MediaServerError,
     UnsupportedRequestError,
+    parse_json,
     to_dict,
 )
 from .mcc import MCC
@@ -611,6 +616,56 @@ class MediaServer:
             },
         )
         return ok
+
+    async def get_file(self, key: str, fields: list[str] | None = None) -> dict | None:
+        """Get a library file by its key, or None if there is no such file."""
+
+        def _parse(text: str) -> tuple[bool, dict | None]:
+            # failures are reported as XML even when JSON was requested
+            if text.lstrip().startswith("<"):
+                return False, None
+            files = parse_json(text)
+            file = files[0] if isinstance(files, list) and files else files
+            if not isinstance(file, dict) or str(file.get("Key")) != str(key):
+                return False, None
+            return True, file
+
+        params = {
+            "File": key,
+            "Action": "JSON",
+            "Fields": ",".join(DEFAULT_FILE_FIELDS + (fields or [])),
+        }
+        try:
+            _, file = await self._conn.get("File/GetInfo", _parse, params=params)
+        except UnsupportedRequestError:
+            raise
+        except MediaServerError as err:
+            _LOGGER.debug("No file with key %s: %s", key, err)
+            return None
+        return file
+
+    async def get_file_image(self, file_key: int) -> bytes | None:
+        """Get the full size artwork for a file, or None if it has none."""
+
+        async def _read(resp: ClientResponse) -> bytes:
+            return await resp.read()
+
+        try:
+            _, content = await self._conn.get(
+                "File/GetImage",
+                lambda data: (True, data),
+                _read,
+                params={"File": file_key, "Type": "Full", "Format": "jpg"},
+            )
+        except MediaServerError as err:
+            _LOGGER.debug("No artwork for file %s: %s", file_key, err)
+            return None
+        except CannotConnectError as err:
+            cause = err.__cause__
+            if isinstance(cause, ClientResponseError) and cause.status == 404:
+                return None
+            raise
+        return content
 
     # ------------------------------------------------------------------
     # browse & search

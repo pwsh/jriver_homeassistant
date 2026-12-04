@@ -46,6 +46,7 @@ from homeassistant.const import (
     SERVICE_VOLUME_SET,
 )
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
 
 from .conftest import (
     FakeMediaServer,
@@ -286,6 +287,23 @@ async def test_play_media_enqueue(
     _, kwargs = mock_media_server.calls_to("play_item")[0]
     assert kwargs["play_mode"] == expected_mode
     assert mock_media_server.called("clear_playlist") is clears
+
+
+async def test_play_media_unknown_key_leaves_the_playing_list_alone(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """An unknown key is rejected before anything is cleared."""
+    mock_media_server.unknown_keys = {"999"}
+    with pytest.raises(ServiceValidationError):
+        await _call(
+            hass,
+            MP_DOMAIN,
+            SERVICE_PLAY_MEDIA,
+            entity_id=ENTITY,
+            **{ATTR_MEDIA_CONTENT_TYPE: "movie", ATTR_MEDIA_CONTENT_ID: "K|999"},
+        )
+    assert not mock_media_server.called("clear_playlist")
+    assert not mock_media_server.called("play_item")
 
 
 async def test_play_media_media_source(

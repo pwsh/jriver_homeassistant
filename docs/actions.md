@@ -23,6 +23,9 @@ field, because Home Assistant will not call an entity action on an unavailable e
 | `jriver.wake` | `entity_id` and/or `device_id` field | no |
 | `jriver.get_playlist` | `entity_id` field | yes |
 | `jriver.search` | `entity_id` field | yes |
+| `jriver.list_movies` | `entity_id` field | yes |
+| `jriver.get_movie` | `entity_id` field | yes |
+| `jriver.list_genres` | `entity_id` field | yes |
 
 Failures raise `HomeAssistantError` with a translated message, so they surface in the UI and
 stop the automation rather than being logged and swallowed.
@@ -274,6 +277,43 @@ results:
     Artist: AIR
     Album: Love 2
 ```
+
+## `jriver.list_movies`
+
+Returns one page of the movies in the library, for building a movie browser.
+
+| Field | Required | Default | Notes |
+| --- | --- | --- | --- |
+| `entity_id` | yes | | A single JRiver media player; only the server it belongs to matters |
+| `sort` | no | `recent` | `recent` (newest import first) or `title` |
+| `genre` | no | | A name returned by `jriver.list_genres` |
+| `offset` | no | 0 | Movies to skip |
+| `limit` | no | 9 | 1 to 24 |
+| `poster_width`, `poster_height` | no | 136, 204 | 32 to 800; the box each poster must fit in |
+
+```yaml
+total: 412
+offset: 0
+movies:
+  - key: "18234"
+    title: The Long Orbit
+    poster: /api/jriver/poster/...   # null if there is no artwork
+```
+
+`total` counts every match, not just this page. The list is reloaded from Media Center at most
+every 5 minutes. Play a movie with `media_player.play_media` and the content id `K|<key>`.
+
+Poster paths need no login and last 2 hours, or until Home Assistant restarts. They return a
+baseline JPEG.
+
+## `jriver.get_movie`
+
+Returns the `key`, `title`, `year`, `runtime_minutes`, `genres`, `description` and `poster` of a
+single video. Takes `entity_id`, `key`, `poster_width` (190) and `poster_height` (282).
+
+## `jriver.list_genres`
+
+Takes `entity_id` and returns `genres`, the genres that have at least one movie, A to Z.
 
 ---
 

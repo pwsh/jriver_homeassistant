@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Add `jriver.list_movies`, `jriver.get_movie` and `jriver.list_genres`, with posters served
+  through Home Assistant.
+- `media_player.play_media` with an unknown `K|` key now raises an error and leaves the current
+  playing now list alone.
+
 ## 2.0.2
 
 - Fix setup failing on Home Assistant 2026.11, where the `wake_on_lan` integration no longer

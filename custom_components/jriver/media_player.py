@@ -614,6 +614,14 @@ class JRiverMediaPlayer(MediaServerEntity, MediaPlayerEntity):
             media_id = async_process_play_media_url(self.hass, play_item.url)
             media_type = MediaType.URL
 
+        # checked first, so that an unknown key doesn't stop whatever is playing
+        if media_id.startswith("K|") and await self.server.get_file(media_id[2:]) is None:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="unknown_key",
+                translation_placeholders={"key": media_id[2:]},
+            )
+
         if replace:
             await self.server.clear_playlist(zone=self._target)
 

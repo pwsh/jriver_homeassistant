@@ -52,6 +52,8 @@ from .coordinator import MediaServerUpdateCoordinator
 from .entity import server_device_fields, server_device_id, zone_device_id
 from .mcws import MediaServer, get_mcws_connection
 from .models import JRiverConfigEntry, JRiverRuntimeData
+from .movies import MovieLibrary
+from .posters import JRiverPosterView, PosterCache
 from .services import async_register_services
 
 _LOGGER = logging.getLogger(__name__)
@@ -87,6 +89,7 @@ def get_option(entry: ConfigEntry, key: str, default: Any = None) -> Any:
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Set up the JRiver Media Center component."""
     async_register_services(hass)
+    hass.http.register_view(JRiverPosterView)
     return True
 
 
@@ -136,6 +139,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: JRiverConfigEntry) -> bo
         server=server,
         coordinator=coordinator,
         server_name=entry.data.get(CONF_NAME) or entry.data.get(CONF_HOST, "JRiver"),
+        movies=MovieLibrary(server),
+        posters=PosterCache(hass, server),
         zones=zones,
         browse_paths=browse_paths,
         extra_fields=extra_fields,

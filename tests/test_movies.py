@@ -1,0 +1,412 @@
+"""Test the movie library actions and the posters they link to."""
+
+from __future__ import annotations
+
+import io
+import json
+from typing import Any
+from unittest.mock import patch
+
+from PIL import Image
+import pytest
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+import voluptuous as vol
+
+from custom_components.jriver.const import (
+    DOMAIN,
+    SERVICE_GET_MOVIE,
+    SERVICE_LIST_GENRES,
+    SERVICE_LIST_MOVIES,
+)
+from custom_components.jriver.mcws import CannotConnectError
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+
+from .conftest import FakeMediaServer
+
+ENTITY = "media_player.phosphorus"
+
+
+def movie(key: int, name: str, imported: int = 0, genre: str = "", **extra: Any) -> dict:
+    """Build a library file the way Files/Search returns it."""
+    return {
+        "Key": key,
+        "Name": name,
+        "Media Type": "Video",
+        "Media Sub Type": "Movie",
+        "Date Imported": imported,
+        "Genre": genre,
+        "Image File": "poster.jpg",
+        **extra,
+    }
+
+
+def image(width: int, height: int, fmt: str = "JPEG", **options: Any) -> bytes:
+    """Build some artwork."""
+    out = io.BytesIO()
+    Image.new("RGB", (width, height), "navy").save(out, fmt, **options)
+    return out.getvalue()
+
+
+async def call(hass: HomeAssistant, service: str, **data: Any) -> dict:
+    """Call one of the actions and return its response."""
+    return await hass.services.async_call(
+        DOMAIN, service, {"entity_id": ENTITY, **data}, blocking=True, return_response=True
+    )
+
+
+def keys(response: dict) -> list[str]:
+    """Return the movie keys in a response."""
+    return [m["key"] for m in response["movies"]]
+
+
+async def test_list_movies_newest_first(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """The default is nine movies, newest import first, with the full total."""
+    mock_media_server.search_results = [movie(i, f"M{i}", imported=i * 10) for i in range(1, 13)]
+    response = await call(hass, SERVICE_LIST_MOVIES)
+    assert response["total"] == 12
+    assert response["offset"] == 0
+    assert keys(response) == [str(i) for i in range(12, 3, -1)]
+    assert response["movies"][0]["title"] == "M12"
+    assert mock_media_server.calls_to("search_files")[0][1]["limit"] is None
+
+
+async def test_list_movies_by_title(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """A to Z ignores case, with ties broken by key."""
+    mock_media_server.search_results = [
+        movie(3, "beta"),
+        movie(2, "Alpha"),
+        movie(1, "Beta"),
+    ]
+    assert keys(await call(hass, SERVICE_LIST_MOVIES, sort="title")) == ["2", "1", "3"]
+
+
+async def test_list_movies_excludes_everything_else(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """Only video files marked as movies are listed."""
+    mock_media_server.search_results = [
+        movie(1, "Film"),
+        movie(2, "Show", **{"Media Sub Type": "TV Show"}),
+        movie(3, "Song", **{"Media Type": "Audio"}),
+    ]
+    assert keys(await call(hass, SERVICE_LIST_MOVIES)) == ["1"]
+
+
+async def test_paging_returns_every_movie_once(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """Paging covers a large library, then returns an empty page."""
+    mock_media_server.search_results = [movie(i, "Same title", imported=5) for i in range(1, 601)]
+    seen: list[str] = []
+    for offset in range(0, 624, 24):
+        seen += keys(await call(hass, SERVICE_LIST_MOVIES, offset=offset, limit=24))
+    assert len(seen) == 600
+    assert len(set(seen)) == 600
+    past_the_end = await call(hass, SERVICE_LIST_MOVIES, offset=5000)
+    assert past_the_end == {"total": 600, "offset": 5000, "movies": []}
+    assert len(mock_media_server.calls_to("search_files")) == 1
+
+
+async def test_genres(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """Every listed genre works as a filter."""
+    mock_media_server.search_results = [
+        movie(1, "A", genre="Drama; Action"),
+        movie(2, "B", genre="Action"),
+        movie(3, "C"),
+    ]
+    assert await call(hass, SERVICE_LIST_GENRES) == {"genres": ["Action", "Drama"]}
+    action = await call(hass, SERVICE_LIST_MOVIES, genre="Action", sort="title")
+    assert (action["total"], keys(action)) == (2, ["1", "2"])
+    assert keys(await call(hass, SERVICE_LIST_MOVIES, genre="Drama")) == ["1"]
+    assert (await call(hass, SERVICE_LIST_MOVIES, genre=""))["total"] == 3
+
+
+async def test_new_movies_appear_within_ten_minutes(
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    mock_media_server: FakeMediaServer,
+    freezer,
+) -> None:
+    """The cached list is refreshed."""
+    mock_media_server.search_results = [movie(1, "A")]
+    assert (await call(hass, SERVICE_LIST_MOVIES))["total"] == 1
+    mock_media_server.search_results = [movie(1, "A"), movie(2, "B")]
+    freezer.tick(600)
+    assert (await call(hass, SERVICE_LIST_MOVIES))["total"] == 2
+
+
+async def test_nine_movies_stay_small(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """Panels have little memory."""
+    mock_media_server.search_results = [
+        movie(1866760 + i, "A Fairly Long Movie Title: The Sequel") for i in range(9)
+    ]
+    response = await call(hass, SERVICE_LIST_MOVIES)
+    assert len(response["movies"]) == 9
+    assert len(json.dumps(response)) < 6 * 1024
+
+
+async def test_get_movie(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """The details of one movie."""
+    mock_media_server.files["18234"] = movie(
+        18234,
+        "The Long Orbit",
+        genre="Science fiction",
+        Duration=6840.4,
+        Description="word " * 200,
+        **{"Date (year)": "2024"},
+    )
+    response = await call(hass, SERVICE_GET_MOVIE, key="18234")
+    assert response.pop("poster").startswith("/api/")
+    description = response.pop("description")
+    assert description.startswith("word word")
+    assert len(description) <= 400
+    assert response == {
+        "key": "18234",
+        "title": "The Long Orbit",
+        "year": 2024,
+        "runtime_minutes": 114,
+        "genres": ["Science fiction"],
+    }
+
+
+async def test_get_movie_with_nothing_known(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """Missing details are null or empty, and any video file works."""
+    mock_media_server.files["7"] = {"Key": 7, "Name": "Home video", "Media Type": "Video"}
+    assert await call(hass, SERVICE_GET_MOVIE, key=7) == {
+        "key": "7",
+        "title": "Home video",
+        "year": None,
+        "runtime_minutes": None,
+        "genres": [],
+        "description": "",
+        "poster": None,
+    }
+
+
+@pytest.mark.parametrize(
+    ("date", "year"), [(45292, 2024), ("45292.5", 2024), ("1/2/1999", 1999), ("", None)]
+)
+async def test_get_movie_year_from_the_date(
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    mock_media_server: FakeMediaServer,
+    date: Any,
+    year: int | None,
+) -> None:
+    """The year falls back to the raw date, which JRiver counts in days since 1899."""
+    mock_media_server.files["7"] = movie(7, "X", Date=date)
+    assert (await call(hass, SERVICE_GET_MOVIE, key="7"))["year"] == year
+
+
+async def test_get_movie_unknown_key(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """An unknown key is a validation error."""
+    mock_media_server.unknown_keys = {"999"}
+    with pytest.raises(ServiceValidationError) as err:
+        await call(hass, SERVICE_GET_MOVIE, key="999")
+    assert err.value.translation_key == "unknown_key"
+
+
+@pytest.mark.parametrize(
+    "data", [{"limit": 25}, {"offset": -1}, {"sort": "random"}, {"poster_width": 5000}]
+)
+async def test_invalid_fields(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server, data: dict
+) -> None:
+    """Fields outside their limits are rejected."""
+    with pytest.raises(vol.Invalid):
+        await call(hass, SERVICE_LIST_MOVIES, **data)
+
+
+@pytest.mark.parametrize(
+    ("service", "data", "client_call"),
+    [
+        (SERVICE_LIST_MOVIES, {}, "search_files"),
+        (SERVICE_LIST_GENRES, {}, "search_files"),
+        (SERVICE_GET_MOVIE, {"key": "1"}, "get_file"),
+    ],
+)
+async def test_request_failure(
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    mock_media_server: FakeMediaServer,
+    service: str,
+    data: dict,
+    client_call: str,
+) -> None:
+    """A failed request is an error, not an empty response."""
+    mock_media_server.fail[client_call] = CannotConnectError("refused")
+    with pytest.raises(HomeAssistantError) as err:
+        await call(hass, service, **data)
+    assert err.value.translation_key == "command_failed"
+
+
+async def test_cached_movies_are_not_served_while_unreachable(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """The panel has to be able to tell that the PC is off."""
+    mock_media_server.search_results = [movie(1, "A")]
+    await call(hass, SERVICE_LIST_MOVIES)
+    for name in ("alive", "get_zones", "get_playback_info"):
+        mock_media_server.fail[name] = CannotConnectError("refused")
+    await init_integration.runtime_data.coordinator.async_refresh()
+    with pytest.raises(HomeAssistantError) as err:
+        await call(hass, SERVICE_LIST_MOVIES)
+    assert err.value.translation_key == "server_unreachable"
+
+
+async def _poster(hass: HomeAssistant, server: FakeMediaServer, art: bytes | None, **size) -> str:
+    server.search_results = [movie(1, "A")]
+    if art is not None:
+        server.images[1] = art
+    return (await call(hass, SERVICE_LIST_MOVIES, **size))["movies"][0]["poster"]
+
+
+@pytest.mark.parametrize(
+    "art",
+    [
+        image(1000, 1500, progressive=True),
+        image(1000, 1500, "PNG"),
+    ],
+    ids=["progressive", "png"],
+)
+async def test_poster_is_a_baseline_jpeg_that_fits(
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    mock_media_server: FakeMediaServer,
+    hass_client_no_auth,
+    art: bytes,
+) -> None:
+    """Posters need no login and arrive at the requested size."""
+    url = await _poster(hass, mock_media_server, art)
+    client = await hass_client_no_auth()
+    response = await client.get(url, allow_redirects=False)
+    body = await response.read()
+    assert response.status == 200
+    assert response.headers["Content-Type"] == "image/jpeg"
+    assert response.headers["Content-Length"] == str(len(body))
+    with Image.open(io.BytesIO(body)) as poster:
+        assert poster.format == "JPEG"
+        assert "progressive" not in poster.info
+        assert poster.size == (136, 204)
+
+
+async def test_poster_keeps_its_shape(
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    mock_media_server: FakeMediaServer,
+    hass_client_no_auth,
+) -> None:
+    """Artwork of another shape is fitted, not stretched."""
+    url = await _poster(
+        hass, mock_media_server, image(800, 400), poster_width=200, poster_height=200
+    )
+    client = await hass_client_no_auth()
+    with Image.open(io.BytesIO(await (await client.get(url)).read())) as poster:
+        assert poster.size == (200, 100)
+
+
+async def test_posters_are_cached(
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    mock_media_server: FakeMediaServer,
+    hass_client_no_auth,
+) -> None:
+    """The same poster is only fetched from JRiver once."""
+    url = await _poster(hass, mock_media_server, image(100, 150))
+    client = await hass_client_no_auth()
+    for _ in range(2):
+        assert (await client.get(url)).status == 200
+    assert len(mock_media_server.calls_to("get_file_image")) == 1
+
+
+async def test_poster_url_lasts_an_hour_then_expires(
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    mock_media_server: FakeMediaServer,
+    hass_client_no_auth,
+    freezer,
+) -> None:
+    """The signature is good for at least an hour, but not forever."""
+    url = await _poster(hass, mock_media_server, image(100, 150))
+    client = await hass_client_no_auth()
+    freezer.tick(3600)
+    assert (await client.get(url)).status == 200
+    freezer.tick(24 * 3600)
+    assert (await client.get(url)).status == 403
+
+
+async def test_poster_needs_its_signature(
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    mock_media_server: FakeMediaServer,
+    hass_client_no_auth,
+) -> None:
+    """The URL can't be edited to fetch something else."""
+    url = await _poster(hass, mock_media_server, image(100, 150))
+    client = await hass_client_no_auth()
+    assert (await client.get(url.split("?")[0])).status == 403
+    assert (await client.get(url.replace("/1/", "/2/"))).status == 403
+
+
+async def test_stale_poster_is_not_a_failed_login(
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    mock_media_server: FakeMediaServer,
+    hass_client_no_auth,
+) -> None:
+    """Failed logins can get a panel's address banned, which a stale link shouldn't."""
+    url = await _poster(hass, mock_media_server, image(100, 150))
+    client = await hass_client_no_auth()
+    with patch("homeassistant.components.http.ban.process_wrong_login") as wrong_login:
+        await client.get(url.split("?")[0])
+    assert not wrong_login.called
+
+
+@pytest.mark.parametrize("art", [None, b"<Response Status='Failure'/>"])
+async def test_missing_artwork_is_404(
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    mock_media_server: FakeMediaServer,
+    hass_client_no_auth,
+    art: bytes | None,
+) -> None:
+    """Artwork that isn't there, or isn't an image, is not found."""
+    url = await _poster(hass, mock_media_server, art)
+    client = await hass_client_no_auth()
+    assert (await client.get(url)).status == 404
+
+
+async def test_poster_while_unreachable(
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    mock_media_server: FakeMediaServer,
+    hass_client_no_auth,
+) -> None:
+    """A poster JRiver can't supply right now is not reported as missing."""
+    url = await _poster(hass, mock_media_server, None)
+    mock_media_server.fail["get_file_image"] = CannotConnectError("refused")
+    client = await hass_client_no_auth()
+    assert (await client.get(url)).status == 502
+
+
+async def test_no_artwork_has_no_poster(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """A movie without artwork has a null poster."""
+    mock_media_server.search_results = [movie(1, "A", **{"Image File": ""})]
+    assert (await call(hass, SERVICE_LIST_MOVIES))["movies"][0]["poster"] is None

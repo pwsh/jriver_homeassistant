@@ -170,6 +170,10 @@ class FakeMediaServer:
                 }
             ]
         }
+        self.search_results: list[dict] = []
+        self.files: dict[str, dict] = {}
+        self.unknown_keys: set[str] = set()
+        self.images: dict[int, bytes] = {}
         self.calls: list[tuple[str, tuple, dict]] = []
         self.fail: dict[str, BaseException] = {}
         self.closed = False
@@ -289,6 +293,23 @@ class FakeMediaServer:
         """Return an image URL for a file."""
         self._record("get_file_image_url", file_key)
         return f"http://image/{file_key}"
+
+    async def search_files(
+        self, query: str, fields: list[str] | None = None, limit: int | None = None
+    ) -> list[dict]:
+        """Return the files matching a search."""
+        self._record("search_files", query, fields=fields, limit=limit)
+        return self.search_results
+
+    async def get_file(self, key: str, fields: list[str] | None = None) -> dict | None:
+        """Return a library file, or None if the key is unknown."""
+        self._record("get_file", key, fields=fields)
+        return None if key in self.unknown_keys else self.files.get(key, {"Key": int(key)})
+
+    async def get_file_image(self, file_key: int) -> bytes | None:
+        """Return the artwork for a file."""
+        self._record("get_file_image", file_key)
+        return self.images.get(file_key)
 
     def make_url(self, path: str) -> str:
         """Build an absolute URL."""

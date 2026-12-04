@@ -375,6 +375,11 @@ data:
 response_variable: matches
 ```
 
+### `jriver.list_movies`, `jriver.get_movie` and `jriver.list_genres` (return a response)
+
+Page through the movies in the library, with posters served by Home Assistant. See
+[actions](docs/actions.md#jriverlist_movies).
+
 ## Power behaviour
 
 - `turn_on` sends MCC 22009 to show the standard view. It cannot start Media Center if the

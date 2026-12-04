@@ -9,6 +9,8 @@ from homeassistant.config_entries import ConfigEntry
 from .const import DEFAULT_TURN_OFF_BEHAVIOUR, TurnOffBehaviour
 from .coordinator import MediaServerUpdateCoordinator
 from .mcws import MediaServer
+from .movies import MovieLibrary
+from .posters import PosterCache
 
 
 @dataclass
@@ -18,6 +20,8 @@ class JRiverRuntimeData:
     server: MediaServer
     coordinator: MediaServerUpdateCoordinator
     server_name: str
+    movies: MovieLibrary
+    posters: PosterCache
     zones: list[str] = field(default_factory=list)
     browse_paths: list[str] = field(default_factory=list)
     extra_fields: list[str] = field(default_factory=list)

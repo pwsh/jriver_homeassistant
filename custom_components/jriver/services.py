@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Generator
+from contextlib import contextmanager
 import logging
 import re
 
@@ -28,29 +30,53 @@ from .const import (
     ATTR_CURRENT,
     ATTR_DELTA,
     ATTR_FIELDS,
+    ATTR_GENRE,
+    ATTR_KEY,
     ATTR_LIMIT,
     ATTR_MCC_BLOCK,
     ATTR_MCC_COMMAND,
     ATTR_MCC_PARAMETER,
     ATTR_MINUTES,
+    ATTR_OFFSET,
     ATTR_PLAY_MODE,
     ATTR_PLAYLIST_PATH,
+    ATTR_POSTER_HEIGHT,
+    ATTR_POSTER_WIDTH,
     ATTR_PRESET,
     ATTR_QUERY,
     ATTR_SEEK_DURATION,
+    ATTR_SORT,
     ATTR_TRACKS,
     ATTR_ZONE_NAME,
     DOMAIN,
+    MAX_MOVIES_PER_PAGE,
     MAX_PLAYLIST_ENTRIES,
+    MAX_POSTER_SIZE,
+    MIN_POSTER_SIZE,
+    MOVIE_DETAIL_FIELDS,
     PLAYLIST_FIELDS,
+    SERVICE_GET_MOVIE,
     SERVICE_GET_PLAYLIST,
+    SERVICE_LIST_GENRES,
+    SERVICE_LIST_MOVIES,
     SERVICE_SEARCH,
     SERVICE_SEND_MAGIC_PACKET,
     SERVICE_WAKE,
     WOL_DOMAIN,
 )
-from .mcws import MediaServerError
+from .coordinator import TRANSIENT_ERRORS
+from .mcws import InvalidAuthError, MediaServerError
 from .models import JRiverConfigEntry
+from .movies import (
+    SORT_RECENT,
+    SORT_TITLE,
+    has_artwork,
+    parse_description,
+    parse_genres,
+    parse_runtime,
+    parse_year,
+)
+from .posters import async_poster_url
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -111,6 +137,29 @@ SEARCH_SCHEMA = vol.Schema(
         ),
     }
 )
+POSTER_SIZE = vol.All(vol.Coerce(int), vol.Range(min=MIN_POSTER_SIZE, max=MAX_POSTER_SIZE))
+LIST_MOVIES_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_ENTITY_ID): cv.entity_id,
+        vol.Optional(ATTR_SORT, default=SORT_RECENT): vol.In([SORT_RECENT, SORT_TITLE]),
+        vol.Optional(ATTR_GENRE): cv.string,
+        vol.Optional(ATTR_OFFSET, default=0): vol.All(vol.Coerce(int), vol.Range(min=0)),
+        vol.Optional(ATTR_LIMIT, default=9): vol.All(
+            vol.Coerce(int), vol.Range(min=1, max=MAX_MOVIES_PER_PAGE)
+        ),
+        vol.Optional(ATTR_POSTER_WIDTH, default=136): POSTER_SIZE,
+        vol.Optional(ATTR_POSTER_HEIGHT, default=204): POSTER_SIZE,
+    }
+)
+GET_MOVIE_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_ENTITY_ID): cv.entity_id,
+        vol.Required(ATTR_KEY): cv.string,
+        vol.Optional(ATTR_POSTER_WIDTH, default=190): POSTER_SIZE,
+        vol.Optional(ATTR_POSTER_HEIGHT, default=282): POSTER_SIZE,
+    }
+)
+LIST_GENRES_SCHEMA = vol.Schema({vol.Required(ATTR_ENTITY_ID): cv.entity_id})
 
 
 def _loaded_entry(hass: HomeAssistant, entry_id: str | None) -> JRiverConfigEntry | None:
@@ -235,6 +284,89 @@ async def _async_search(call: ServiceCall) -> ServiceResponse:
     return {"results": list(results)}
 
 
+def _reachable_entry(call: ServiceCall) -> JRiverConfigEntry:
+    """Resolve the entry, refusing to answer from a cache while the server is off."""
+    entry, _ = resolve_entity(call.hass, call.data[ATTR_ENTITY_ID])
+    if not entry.runtime_data.coordinator.last_update_success:
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="server_unreachable",
+            translation_placeholders={"server": entry.runtime_data.server_name},
+        )
+    return entry
+
+
+@contextmanager
+def _client_errors(action: str) -> Generator[None]:
+    """Map client errors onto HomeAssistantError."""
+    try:
+        yield
+    except (InvalidAuthError, *TRANSIENT_ERRORS) as err:
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="command_failed",
+            translation_placeholders={"action": action, "error": str(err)},
+        ) from err
+
+
+async def _async_list_movies(call: ServiceCall) -> ServiceResponse:
+    """Return one page of the movies in the library."""
+    entry = _reachable_entry(call)
+    with _client_errors(SERVICE_LIST_MOVIES):
+        movies = await entry.runtime_data.movies.list_movies(
+            call.data[ATTR_SORT], call.data.get(ATTR_GENRE)
+        )
+    offset = call.data[ATTR_OFFSET]
+    size = (call.data[ATTR_POSTER_WIDTH], call.data[ATTR_POSTER_HEIGHT])
+    return {
+        "total": len(movies),
+        "offset": offset,
+        "movies": [
+            {
+                "key": str(movie.key),
+                "title": movie.title,
+                "poster": async_poster_url(call.hass, entry.entry_id, movie.key, *size)
+                if movie.has_artwork
+                else None,
+            }
+            for movie in movies[offset : offset + call.data[ATTR_LIMIT]]
+        ],
+    }
+
+
+async def _async_get_movie(call: ServiceCall) -> ServiceResponse:
+    """Return the details of a single video."""
+    entry = _reachable_entry(call)
+    key = call.data[ATTR_KEY]
+    with _client_errors(SERVICE_GET_MOVIE):
+        file = await entry.runtime_data.server.get_file(key, fields=MOVIE_DETAIL_FIELDS)
+    if file is None:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="unknown_key",
+            translation_placeholders={"key": key},
+        )
+    size = (call.data[ATTR_POSTER_WIDTH], call.data[ATTR_POSTER_HEIGHT])
+    return {
+        "key": key,
+        "title": str(file.get("Name") or ""),
+        "year": parse_year(file),
+        "runtime_minutes": parse_runtime(file),
+        "genres": list(parse_genres(file)),
+        "description": parse_description(file),
+        "poster": async_poster_url(call.hass, entry.entry_id, int(file["Key"]), *size)
+        if has_artwork(file)
+        else None,
+    }
+
+
+async def _async_list_genres(call: ServiceCall) -> ServiceResponse:
+    """Return the genres that have at least one movie."""
+    entry = _reachable_entry(call)
+    with _client_errors(SERVICE_LIST_GENRES):
+        return {"genres": await entry.runtime_data.movies.list_genres()}
+
+
 @callback
 def async_register_services(hass: HomeAssistant) -> None:
     """Register the domain level services, once per HA start."""
@@ -254,5 +386,26 @@ def async_register_services(hass: HomeAssistant) -> None:
         SERVICE_SEARCH,
         _async_search,
         schema=SEARCH_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_LIST_MOVIES,
+        _async_list_movies,
+        schema=LIST_MOVIES_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_GET_MOVIE,
+        _async_get_movie,
+        schema=GET_MOVIE_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_LIST_GENRES,
+        _async_list_genres,
+        schema=LIST_GENRES_SCHEMA,
         supports_response=SupportsResponse.ONLY,
     )

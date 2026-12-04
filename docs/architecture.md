@@ -18,6 +18,8 @@ custom_components/jriver/
   entity.py       MediaServerEntity base: device topology, unique ids, the @cmd wrapper
   services.py     action schemas, target resolution and the domain action handlers
   browse_media.py the media browser tree
+  movies.py       the cached movie list behind the movie actions
+  posters.py      signed poster URLs, resizing and the view that serves them
   __init__.py     setup, unload, migration, action registration
   config_flow.py  setup, reauth, reconfigure and the options flow
   media_player.py / remote.py / sensor.py / binary_sensor.py / diagnostics.py
