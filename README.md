@@ -11,7 +11,7 @@ sleep timers.
 
 **Documentation:** <https://pwsh.github.io/jriver_homeassistant/>
 
-**Fork:** this branch is a rework maintained at
+**Fork:** this is a rework maintained at
 [pwsh/jriver_homeassistant](https://github.com/pwsh/jriver_homeassistant); upstream is
 [3ll3d00d/jriver_homeassistant](https://github.com/3ll3d00d/jriver_homeassistant).
 

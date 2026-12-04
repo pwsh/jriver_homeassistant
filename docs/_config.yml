@@ -41,8 +41,7 @@ back_to_top_text: "Back to top"
 footer_content: >-
   Licensed under the MIT licence. Originally written by
   <a href="https://github.com/3ll3d00d">3ll3d00d</a>; this site documents the
-  <a href="https://github.com/pwsh/jriver_homeassistant">pwsh</a> fork
-  (branch <code>v2-rework</code>, version 2.0.0).
+  <a href="https://github.com/pwsh/jriver_homeassistant">pwsh</a> fork.
 
 exclude:
   - Gemfile

@@ -5,9 +5,10 @@ nav_order: 6
 
 # Actions
 
-The integration registers eleven `jriver.*` actions. Nine are entity actions targeted at a
-media player or a remote; three are domain actions that take an entity or device id as a
-field, because Home Assistant will not call an entity action on an unavailable entity.
+The integration registers fifteen `jriver.*` actions. Nine are entity actions targeted at a
+media player or a remote. The other six are domain actions that take an entity or device id as a
+field; for `jriver.wake` this is because Home Assistant will not call an entity action on an
+unavailable entity.
 
 | Action | Target | Response |
 | --- | --- | --- |

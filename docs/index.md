@@ -9,7 +9,7 @@ A custom [Home Assistant](https://www.home-assistant.io/) integration that contr
 [JRiver Media Center](https://jriver.com/) over its
 [Media Network web service](https://wiki.jriver.com/index.php/Web_Service_Interface) (MCWS).
 
-Version 2.0.0 vendors its own MCWS client, so the integration has no external Python
+The integration vendors its own MCWS client, so it has no external Python
 requirements.
 
 ![The media player card]({{ site.baseurl }}/assets/img/example.png)
@@ -17,8 +17,8 @@ requirements.
 ## Fork notice
 
 This site documents the fork at
-[pwsh/jriver_homeassistant](https://github.com/pwsh/jriver_homeassistant), branch
-`v2-rework`, which carries version 2.0.0. The original integration is
+[pwsh/jriver_homeassistant](https://github.com/pwsh/jriver_homeassistant), a rework first
+released as version 2.0.0. The original integration is
 [3ll3d00d/jriver_homeassistant](https://github.com/3ll3d00d/jriver_homeassistant) and remains
 the upstream project. Both use the Home Assistant domain `jriver`, so only one of them can be
 installed at a time. See [Upgrading]({{ site.baseurl }}/upgrading/) for what changes when you
@@ -35,7 +35,7 @@ move from the upstream 0.4.x release.
 | Sources | In single device mode `select_source` switches the active zone. |
 | DSP presets | Preset names listed in the options become sound modes for `media_player.select_sound_mode`. |
 | Wake on LAN | `jriver.wake` sends a magic packet to the MAC addresses recorded for the server. |
-| Actions | Searches, playlists, relative seek and volume, MCC commands, sleep timers, and two response actions. See [Actions]({{ site.baseurl }}/actions/). |
+| Actions | Searches, playlists, relative seek and volume, MCC commands, sleep timers, and response actions for playlists, searches and movies. See [Actions]({{ site.baseurl }}/actions/). |
 
 ## Requirements
 

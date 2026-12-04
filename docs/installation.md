@@ -45,10 +45,10 @@ For Home Assistant 2026.10 or older.
 2. From the overflow menu choose **Custom repositories**.
 3. Add the repository `https://github.com/pwsh/jriver_homeassistant` with the category
    **Integration**.
-4. Search for **JRiver Media Center**, open it and choose **Download**. Pick version **2.0.0** or
-   newer when HACS asks; the fork's `main` branch and its releases both carry the rework.
+4. Search for **JRiver Media Center**, open it and choose **Download**. Pick the
+   latest version when HACS asks.
 5. Restart Home Assistant. **Settings > Devices & Services > JRiver Media Center** should then
-   show version 2.0.0 on the integration page.
+   show the version you installed.
 
 {: .warning }
 > If you already have the upstream **3ll3d00d** version installed through HACS or the
@@ -60,16 +60,16 @@ For Home Assistant 2026.10 or older.
 
 ## Manual
 
-Copy the `custom_components/jriver` directory from the `v2-rework` branch into your Home
+Copy the `custom_components/jriver` directory from the `main` branch into your Home
 Assistant `config/custom_components/` directory. Include the `mcws/` subdirectory.
 
 ```bash
-git clone -b v2-rework https://github.com/pwsh/jriver_homeassistant.git
+git clone https://github.com/pwsh/jriver_homeassistant.git
 cp -r jriver_homeassistant/custom_components/jriver /path/to/config/custom_components/
 ```
 
-Or download the branch as a zip from the repository's **Code > Download ZIP** menu with the
-`v2-rework` branch selected, and copy `custom_components/jriver` out of it.
+Or download the branch as a zip from the repository's **Code > Download ZIP** menu and copy
+`custom_components/jriver` out of it.
 
 Restart Home Assistant afterwards.
 

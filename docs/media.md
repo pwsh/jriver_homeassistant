@@ -42,7 +42,7 @@ order.
 | Content id | Content type | Behaviour |
 | --- | --- | --- |
 | `N\|<node id>\|<path>` | ignored | Plays every file under that browse node. This is what the media browser produces for a view. |
-| `K\|<file key>` | ignored | Plays that library file. This is what the media browser produces for a file. |
+| `K\|<file key>` | ignored | Plays that library file. This is what the media browser produces for a file. An unknown key raises an error and leaves the playing now list alone. |
 | a search expression | `query` or `search` | Runs the search and plays the results |
 | a playlist path | `playlist` | Plays the stored playlist |
 | `media-source://…` | any | Resolved to a URL, then played as a URL |
@@ -126,5 +126,5 @@ data:
 | `play` | `NextToPlay` | Queues after the current file, then skips to it |
 
 The search-related actions use the same vocabulary under different names:
-[`jriver.play_search`]({{ site.baseurl }}/actions/#jriverplaysearch) takes `replace`, `add`
+[`jriver.play_search`]({{ site.baseurl }}/actions/#jriverplay_search) takes `replace`, `add`
 or `next`.

@@ -41,8 +41,8 @@ It had several defects and duplicated other actions. Replace calls with:
 
 | Old usage | Replacement |
 | --- | --- |
-| A search query | [`jriver.append_search_results_to_playlist`]({{ site.baseurl }}/actions/#jriverappendsearchresultstoplaylist) |
-| A playlist path | [`jriver.play_playlist`]({{ site.baseurl }}/actions/#jriverplayplaylist) |
+| A search query | [`jriver.append_search_results_to_playlist`]({{ site.baseurl }}/actions/#jriverappend_search_results_to_playlist) |
+| A playlist path | [`jriver.play_playlist`]({{ site.baseurl }}/actions/#jriverplay_playlist) |
 
 ### Audio direct is now a binary sensor
 
@@ -60,7 +60,7 @@ recorder's 16 KB attribute limit on any real playlist.
 
 It now reports the **number of entries** as its state, with unit `tracks`, and exposes only the
 next ten entries as the `next_up` attribute. Use
-[`jriver.get_playlist`]({{ site.baseurl }}/actions/#jrivergetplaylist) for the full list.
+[`jriver.get_playlist`]({{ site.baseurl }}/actions/#jriverget_playlist) for the full list.
 
 ### YAML configuration has been removed
 

@@ -88,7 +88,7 @@ configured zone name.
 `next_up` holds up to ten upcoming entries, each `{key, name, artist, album}`, starting one
 past the current playing now position. The full list is not a state attribute — a long
 playlist would blow past the recorder's attribute size limit. Use
-[`jriver.get_playlist`]({{ site.baseurl }}/actions/#jrivergetplaylist) instead. The
+[`jriver.get_playlist`]({{ site.baseurl }}/actions/#jriverget_playlist) instead. The
 coordinator itself keeps at most 500 entries per zone.
 
 ## Media player

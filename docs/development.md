@@ -9,7 +9,7 @@ has_children: true
 ## Getting set up
 
 ```bash
-git clone -b v2-rework https://github.com/pwsh/jriver_homeassistant.git
+git clone https://github.com/pwsh/jriver_homeassistant.git
 cd jriver_homeassistant
 
 uv venv
@@ -150,8 +150,8 @@ wrap yet.
 ## Documentation
 
 This site lives in `docs/` and is built by `.github/workflows/pages.yaml` with
-`actions/jekyll-build-pages`, using the `just-the-docs` remote theme. Pushes to `main` or
-`v2-rework` that touch `docs/**` or the workflow trigger a deploy.
+`actions/jekyll-build-pages`, using the `just-the-docs` remote theme. Pushes to `main`
+that touch `docs/**` or the workflow trigger a deploy.
 
 For a local preview:
 

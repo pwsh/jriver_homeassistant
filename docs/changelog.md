@@ -7,10 +7,10 @@ nav_order: 12
 
 {: .note }
 > This is a copy. `CHANGELOG.md` in the
-> [repository](https://github.com/pwsh/jriver_homeassistant/blob/v2-rework/CHANGELOG.md) is
+> [repository](https://github.com/pwsh/jriver_homeassistant/blob/main/CHANGELOG.md) is
 > canonical; if the two disagree, believe the repository.
 
-## Unreleased
+## 2.1.0
 
 - Add `jriver.list_movies`, `jriver.get_movie` and `jriver.list_genres`, with posters served
   through Home Assistant.
@@ -58,6 +58,9 @@ first time Home Assistant loads the new version.
 
 ### Added
 
+- Stale device cleanup. The empty per entity devices created by 0.4.4, and devices for zones that
+  no longer exist on the server, are removed on load; anything else no longer backed by the server
+  can be deleted from its device page.
 - Reauthentication and reconfiguration flows.
 - A full options flow: poll interval, turn off behaviour, DSP presets, zone topology, zone
   allowlist, browse paths, MAC addresses and extra fields.

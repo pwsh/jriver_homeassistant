@@ -107,7 +107,7 @@ automation:
 
 The playing now list sensor carries up to ten upcoming entries in its `next_up` attribute.
 For the full list use
-[`jriver.get_playlist`]({{ site.baseurl }}/actions/#jrivergetplaylist).
+[`jriver.get_playlist`]({{ site.baseurl }}/actions/#jriverget_playlist).
 
 ```yaml
 automation:

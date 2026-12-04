@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.1.0
 
 - Add `jriver.list_movies`, `jriver.get_movie` and `jriver.list_genres`, with posters served
   through Home Assistant.
