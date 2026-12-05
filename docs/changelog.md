@@ -10,7 +10,7 @@ nav_order: 12
 > [repository](https://github.com/pwsh/jriver_homeassistant/blob/main/CHANGELOG.md) is
 > canonical; if the two disagree, believe the repository.
 
-## Unreleased
+## 2.2.0
 
 - Add `max_rating` to `jriver.list_movies`, and `rating` to `jriver.get_movie`.
 - List copies of a movie that share a TMDB number once, playing the best copy, and return every
