@@ -33,6 +33,7 @@ from .const import (
     ATTR_GENRE,
     ATTR_KEY,
     ATTR_LIMIT,
+    ATTR_MAX_RATING,
     ATTR_MCC_BLOCK,
     ATTR_MCC_COMMAND,
     ATTR_MCC_PARAMETER,
@@ -68,11 +69,14 @@ from .coordinator import TRANSIENT_ERRORS
 from .mcws import InvalidAuthError, MediaServerError
 from .models import JRiverConfigEntry
 from .movies import (
+    RATINGS,
     SORT_RECENT,
     SORT_TITLE,
     has_artwork,
+    parse_copy,
     parse_description,
     parse_genres,
+    parse_rating,
     parse_runtime,
     parse_year,
 )
@@ -143,6 +147,7 @@ LIST_MOVIES_SCHEMA = vol.Schema(
         vol.Required(ATTR_ENTITY_ID): cv.entity_id,
         vol.Optional(ATTR_SORT, default=SORT_RECENT): vol.In([SORT_RECENT, SORT_TITLE]),
         vol.Optional(ATTR_GENRE): cv.string,
+        vol.Optional(ATTR_MAX_RATING): vol.In(RATINGS),
         vol.Optional(ATTR_OFFSET, default=0): vol.All(vol.Coerce(int), vol.Range(min=0)),
         vol.Optional(ATTR_LIMIT, default=9): vol.All(
             vol.Coerce(int), vol.Range(min=1, max=MAX_MOVIES_PER_PAGE)
@@ -314,7 +319,7 @@ async def _async_list_movies(call: ServiceCall) -> ServiceResponse:
     entry = _reachable_entry(call)
     with _client_errors(SERVICE_LIST_MOVIES):
         movies = await entry.runtime_data.movies.list_movies(
-            call.data[ATTR_SORT], call.data.get(ATTR_GENRE)
+            call.data[ATTR_SORT], call.data.get(ATTR_GENRE), call.data.get(ATTR_MAX_RATING)
         )
     offset = call.data[ATTR_OFFSET]
     size = (call.data[ATTR_POSTER_WIDTH], call.data[ATTR_POSTER_HEIGHT])
@@ -325,8 +330,8 @@ async def _async_list_movies(call: ServiceCall) -> ServiceResponse:
             {
                 "key": str(movie.key),
                 "title": movie.title,
-                "poster": async_poster_url(call.hass, entry.entry_id, movie.key, *size)
-                if movie.has_artwork
+                "poster": async_poster_url(call.hass, entry.entry_id, movie.poster_key, *size)
+                if movie.poster_key is not None
                 else None,
             }
             for movie in movies[offset : offset + call.data[ATTR_LIMIT]]
@@ -340,12 +345,15 @@ async def _async_get_movie(call: ServiceCall) -> ServiceResponse:
     key = call.data[ATTR_KEY]
     with _client_errors(SERVICE_GET_MOVIE):
         file = await entry.runtime_data.server.get_file(key, fields=MOVIE_DETAIL_FIELDS)
-    if file is None:
-        raise ServiceValidationError(
-            translation_domain=DOMAIN,
-            translation_key="unknown_key",
-            translation_placeholders={"key": key},
-        )
+        if file is None:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="unknown_key",
+                translation_placeholders={"key": key},
+            )
+        movie = await entry.runtime_data.movies.find(int(file["Key"]))
+    copies = movie.copies if movie else (parse_copy(file),)
+    poster_key = int(file["Key"]) if has_artwork(file) else movie.poster_key if movie else None
     size = (call.data[ATTR_POSTER_WIDTH], call.data[ATTR_POSTER_HEIGHT])
     return {
         "key": key,
@@ -353,10 +361,12 @@ async def _async_get_movie(call: ServiceCall) -> ServiceResponse:
         "year": parse_year(file),
         "runtime_minutes": parse_runtime(file),
         "genres": list(parse_genres(file)),
+        "rating": parse_rating(file),
         "description": parse_description(file),
-        "poster": async_poster_url(call.hass, entry.entry_id, int(file["Key"]), *size)
-        if has_artwork(file)
+        "poster": async_poster_url(call.hass, entry.entry_id, poster_key, *size)
+        if poster_key is not None
         else None,
+        "versions": [{"key": str(c.key), "label": c.label} for c in copies],
     }
 
 

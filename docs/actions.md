@@ -288,6 +288,7 @@ Returns one page of the movies in the library, for building a movie browser.
 | `entity_id` | yes | | A single JRiver media player; only the server it belongs to matters |
 | `sort` | no | `recent` | `recent` (newest import first) or `title` |
 | `genre` | no | | A name returned by `jriver.list_genres` |
+| `max_rating` | no | | `G`, `PG`, `PG-13`, `R` or `NC-17`. Only movies rated this or lower |
 | `offset` | no | 0 | Movies to skip |
 | `limit` | no | 9 | 1 to 24 |
 | `poster_width`, `poster_height` | no | 136, 204 | 32 to 800; the box each poster must fit in |
@@ -301,7 +302,18 @@ movies:
     poster: /api/jriver/poster/...   # null if there is no artwork
 ```
 
-`total` counts every match, not just this page. The list is reloaded from Media Center at most
+`total` counts every match, not just this page.
+
+With `max_rating`, unrated movies are left out, including `NR`, because their content is
+unknown. US TV ratings count as the film rating they match: `TV-Y`, `TV-Y7` and `TV-G` as `G`,
+`TV-PG` as `PG`, `TV-14` as `PG-13` and `TV-MA` as `R`. The rating is read from Media Center's
+`MPAA Rating` field.
+
+Copies of the same movie, such as a 4K and a 1080p file, are listed once when they share a
+`TheMovieDB Movie ID`. The entry's `key` is the best copy: the widest picture, then HDR, then the
+lowest key. The newest copy decides where it appears with `sort: recent`, genres and ratings
+come from every copy, and the poster is the best copy's that has artwork. Movies without a TMDB
+number are always listed separately. The list is reloaded from Media Center at most
 every 5 minutes. Play a movie with `media_player.play_media` and the content id `K|<key>`.
 
 Poster paths need no login and last 2 hours, or until Home Assistant restarts. They return a
@@ -309,8 +321,22 @@ baseline JPEG.
 
 ## `jriver.get_movie`
 
-Returns the `key`, `title`, `year`, `runtime_minutes`, `genres`, `description` and `poster` of a
-single video. Takes `entity_id`, `key`, `poster_width` (190) and `poster_height` (282).
+Returns the `key`, `title`, `year`, `runtime_minutes`, `genres`, `rating`, `description` and
+`poster` of a single video. `rating` is the `MPAA Rating` text as Media Center holds it, such as
+`PG-13` or `NR`, or null.
+
+`versions` lists every copy of the movie, best first, each with its `key` and a `label` such as
+`2160p HDR`, `1080p`, `720p` or `SD` (null when the size is unknown). It always holds at least
+the video asked about, so offer a choice only when there's more than one. Labels go by the
+picture's width, so a widescreen 1920 × 800 film is still `1080p`.
+
+```yaml
+versions:
+  - key: "18234"
+    label: 2160p HDR
+  - key: "9120"
+    label: 1080p
+``` Takes `entity_id`, `key`, `poster_width` (190) and `poster_height` (282).
 
 ## `jriver.list_genres`
 

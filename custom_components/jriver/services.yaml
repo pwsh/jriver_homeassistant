@@ -235,6 +235,16 @@ list_movies:
       example: "Science fiction"
       selector:
         text:
+    max_rating:
+      example: "PG"
+      selector:
+        select:
+          options:
+            - "G"
+            - "PG"
+            - "PG-13"
+            - "R"
+            - "NC-17"
     offset:
       default: 0
       selector:

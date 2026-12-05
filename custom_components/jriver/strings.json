@@ -414,6 +414,10 @@
           "name": "Genre",
           "description": "Only return movies in this genre."
         },
+        "max_rating": {
+          "name": "Maximum rating",
+          "description": "Only return movies rated this or lower. Unrated movies are left out, and TV ratings count as the film rating they match."
+        },
         "offset": {
           "name": "Offset",
           "description": "The number of movies to skip."

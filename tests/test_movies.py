@@ -128,6 +128,139 @@ async def test_genres(
     assert (await call(hass, SERVICE_LIST_MOVIES, genre=""))["total"] == 3
 
 
+@pytest.mark.parametrize(
+    ("max_rating", "expected"),
+    [
+        ("G", ["1", "5"]),
+        ("PG", ["1", "2", "5", "6"]),
+        ("PG-13", ["1", "2", "3", "5", "6"]),
+        ("NC-17", ["1", "2", "3", "4", "5", "6", "7"]),
+    ],
+)
+async def test_max_rating(
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    mock_media_server: FakeMediaServer,
+    max_rating: str,
+    expected: list[str],
+) -> None:
+    """Only rated movies at or below the rating are listed, with TV ratings mapped across."""
+    mock_media_server.search_results = [
+        movie(1, "A", **{"MPAA Rating": "G"}),
+        movie(2, "B", **{"MPAA Rating": "PG"}),
+        movie(3, "C", **{"MPAA Rating": " pg-13 "}),
+        movie(4, "D", **{"MPAA Rating": "R"}),
+        movie(5, "E", **{"MPAA Rating": "TV-Y7"}),
+        movie(6, "F", **{"MPAA Rating": "TV-PG"}),
+        movie(7, "G", **{"MPAA Rating": "NC-17"}),
+        movie(8, "H", **{"MPAA Rating": "NR"}),
+        movie(9, "I", **{"MPAA Rating": ""}),
+        movie(10, "J"),
+    ]
+    response = await call(hass, SERVICE_LIST_MOVIES, sort="title", max_rating=max_rating)
+    assert keys(response) == expected
+    assert response["total"] == len(expected)
+    assert (await call(hass, SERVICE_LIST_MOVIES))["total"] == 10
+    assert "MPAA Rating" in mock_media_server.calls_to("search_files")[0][1]["fields"]
+
+
+async def test_max_rating_with_genre(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """The rating and genre filters combine."""
+    mock_media_server.search_results = [
+        movie(1, "A", genre="Family", **{"MPAA Rating": "PG"}),
+        movie(2, "B", genre="Family", **{"MPAA Rating": "R"}),
+        movie(3, "C", genre="Drama", **{"MPAA Rating": "PG"}),
+    ]
+    response = await call(hass, SERVICE_LIST_MOVIES, genre="family", max_rating="PG")
+    assert keys(response) == ["1"]
+
+
+def tmdb(number: int, dimensions: str = "", hdr: str = "") -> dict:
+    """The fields that identify a copy of a movie."""
+    return {"TheMovieDB Movie ID": number, "Dimensions": dimensions, "HDR Format": hdr}
+
+
+async def test_copies_of_a_movie_are_one_entry(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """Copies with the same TMDB number are listed once, as the widest copy."""
+    mock_media_server.search_results = [
+        movie(1, "Orbit", imported=50, **tmdb(100, "1920 x 1080")),
+        movie(2, "Orbit", imported=10, **tmdb(100, "3840 x 2160", "HDR10"), **{"Image File": ""}),
+        movie(3, "Lone", imported=20, **tmdb(0, "1920 x 1080")),
+        movie(4, "Lone", imported=30),
+        movie(5, "Other", imported=40, **tmdb(200)),
+    ]
+    response = await call(hass, SERVICE_LIST_MOVIES)
+    # the newest copy places the movie, the widest copy is played
+    assert keys(response) == ["2", "5", "4", "3"]
+    assert response["total"] == 4
+    # the widest copy has no artwork, so the other copy's poster is used
+    assert "/1/136x204" in response["movies"][0]["poster"]
+    fields = mock_media_server.calls_to("search_files")[0][1]["fields"]
+    assert {"TheMovieDB Movie ID", "Dimensions", "HDR Format"} <= set(fields)
+
+
+async def test_copies_share_genres_and_rating(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """Genres from every copy count, and a missing rating comes from another copy."""
+    mock_media_server.search_results = [
+        movie(1, "A", genre="Drama", **tmdb(100, "3840 x 2160")),
+        movie(2, "A", genre="Drama;History", **tmdb(100, "720 x 480"), **{"MPAA Rating": "PG"}),
+    ]
+    assert keys(await call(hass, SERVICE_LIST_MOVIES, genre="History")) == ["1"]
+    assert keys(await call(hass, SERVICE_LIST_MOVIES, max_rating="PG")) == ["1"]
+    assert await call(hass, SERVICE_LIST_GENRES) == {"genres": ["Drama", "History"]}
+
+
+async def test_get_movie_lists_its_versions(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """Every copy is offered, best first, whichever copy is asked about."""
+    files = [
+        movie(1, "Orbit", **tmdb(100, "1920 x 800")),
+        movie(2, "Orbit", **tmdb(100, "3840 x 1600", "Dolby Vision"), **{"Image File": ""}),
+        movie(3, "Orbit", **tmdb(100, "3840 x 2160")),
+        movie(4, "Orbit", **tmdb(100, "720 x 576")),
+        movie(5, "Orbit", **tmdb(100, "1280 x 720")),
+        movie(6, "Orbit", **tmdb(100)),
+    ]
+    mock_media_server.search_results = files
+    mock_media_server.files = {str(f["Key"]): f for f in files}
+    versions = [
+        {"key": "2", "label": "2160p HDR"},
+        {"key": "3", "label": "2160p"},
+        {"key": "1", "label": "1080p"},
+        {"key": "5", "label": "720p"},
+        {"key": "4", "label": "SD"},
+        {"key": "6", "label": None},
+    ]
+    for key in ("1", "2"):
+        response = await call(hass, SERVICE_GET_MOVIE, key=key)
+        assert response["key"] == key
+        assert response["versions"] == versions
+    # copy 2 has no artwork of its own, so the next best copy's is used
+    assert "/3/190x282" in (await call(hass, SERVICE_GET_MOVIE, key="2"))["poster"]
+
+
+async def test_get_movie_with_one_copy(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """A file with no other copies, such as a song, lists only itself."""
+    mock_media_server.search_results = [movie(1, "A", **tmdb(100, "1920 x 1080"))]
+    mock_media_server.files["1"] = movie(1, "A", **tmdb(100, "1920 x 1080"))
+    mock_media_server.files["7"] = {"Key": 7, "Name": "Song", "Media Type": "Audio"}
+    assert (await call(hass, SERVICE_GET_MOVIE, key="1"))["versions"] == [
+        {"key": "1", "label": "1080p"}
+    ]
+    assert (await call(hass, SERVICE_GET_MOVIE, key="7"))["versions"] == [
+        {"key": "7", "label": None}
+    ]
+
+
 async def test_new_movies_appear_within_ten_minutes(
     hass: HomeAssistant,
     init_integration: MockConfigEntry,
@@ -164,7 +297,7 @@ async def test_get_movie(
         genre="Science fiction",
         Duration=6840.4,
         Description="word " * 200,
-        **{"Date (year)": "2024"},
+        **{"Date (year)": "2024", "MPAA Rating": "PG-13"},
     )
     response = await call(hass, SERVICE_GET_MOVIE, key="18234")
     assert response.pop("poster").startswith("/api/")
@@ -177,6 +310,8 @@ async def test_get_movie(
         "year": 2024,
         "runtime_minutes": 114,
         "genres": ["Science fiction"],
+        "rating": "PG-13",
+        "versions": [{"key": "18234", "label": None}],
     }
 
 
@@ -191,8 +326,10 @@ async def test_get_movie_with_nothing_known(
         "year": None,
         "runtime_minutes": None,
         "genres": [],
+        "rating": None,
         "description": "",
         "poster": None,
+        "versions": [{"key": "7", "label": None}],
     }
 
 
@@ -222,7 +359,14 @@ async def test_get_movie_unknown_key(
 
 
 @pytest.mark.parametrize(
-    "data", [{"limit": 25}, {"offset": -1}, {"sort": "random"}, {"poster_width": 5000}]
+    "data",
+    [
+        {"limit": 25},
+        {"offset": -1},
+        {"sort": "random"},
+        {"poster_width": 5000},
+        {"max_rating": "TV-MA"},
+    ],
 )
 async def test_invalid_fields(
     hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server, data: dict

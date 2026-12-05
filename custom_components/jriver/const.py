@@ -53,12 +53,23 @@ NEXT_UP_COUNT: Final = 10
 # how long the list of movies is kept before it is reloaded (seconds)
 MOVIES_REFRESH_INTERVAL: Final = 300
 # the fields needed to list movies, kept short as every movie is loaded
-MOVIE_LIST_FIELDS: Final = ["Date Imported", "Genre", "Image File"]
+MOVIE_LIST_FIELDS: Final = [
+    "Date Imported",
+    "Genre",
+    "Image File",
+    "MPAA Rating",
+    # to recognise copies of the same movie, and pick the best one
+    "TheMovieDB Movie ID",
+    "Dimensions",
+    "HDR Format",
+]
 MOVIE_DETAIL_FIELDS: Final = [
     *MOVIE_LIST_FIELDS,
     "Date",
     "Date (year)",
     "Description",
+    "Dimensions",
+    "HDR Format",
 ]
 MAX_MOVIES_PER_PAGE: Final = 24
 MAX_DESCRIPTION_LENGTH: Final = 400
@@ -124,6 +135,7 @@ ATTR_FIELDS: Final = "fields"
 ATTR_LIMIT: Final = "limit"
 ATTR_SORT: Final = "sort"
 ATTR_GENRE: Final = "genre"
+ATTR_MAX_RATING: Final = "max_rating"
 ATTR_OFFSET: Final = "offset"
 ATTR_KEY: Final = "key"
 ATTR_POSTER_WIDTH: Final = "poster_width"
