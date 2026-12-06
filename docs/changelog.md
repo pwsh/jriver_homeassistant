@@ -10,7 +10,7 @@ nav_order: 12
 > [repository](https://github.com/pwsh/jriver_homeassistant/blob/main/CHANGELOG.md) is
 > canonical; if the two disagree, believe the repository.
 
-## Unreleased
+## 2.3.0
 
 - Add `backdrop` to `jriver.get_movie`: artwork beside the video, cropped to fill the size asked
   for with `backdrop_width` and `backdrop_height`.
