@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.3.1
 
 - Look for `panel-backdrop.jpg` instead of `backdrop.jpg` as the second backdrop, a name Plex and
   Kodi ignore.

@@ -10,7 +10,7 @@ nav_order: 12
 > [repository](https://github.com/pwsh/jriver_homeassistant/blob/main/CHANGELOG.md) is
 > canonical; if the two disagree, believe the repository.
 
-## Unreleased
+## 2.3.1
 
 - Look for `panel-backdrop.jpg` instead of `backdrop.jpg` as the second backdrop, a name Plex and
   Kodi ignore.
