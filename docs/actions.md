@@ -344,8 +344,8 @@ versions:
 `backdrop` is a path to artwork for behind the controls of a now playing screen, or null. It
 comes from an image beside the video, the first of these that Media Center can read:
 
-1. `backdrop.jpg`, meant for a textless background;
-2. `keyart.jpg`, Kodi's name for a poster without text;
+1. `keyart.jpg`, Kodi's name for a poster without text, which suits a portrait screen best;
+2. `backdrop.jpg`, a textless background;
 3. `fanart.jpg`.
 
 For a disc, the images sit beside its `BDMV` or `VIDEO_TS` folder. When the video has none, the

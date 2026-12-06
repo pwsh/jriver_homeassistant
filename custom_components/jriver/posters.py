@@ -37,9 +37,9 @@ CACHE_SECONDS = 3600
 # artwork is fetched at full size, so limit how much is held in memory at once
 MAX_CONCURRENT_FETCHES = 3
 
-# looked for beside the movie, best first: a textless background, a textless poster
-# (Kodi's name for one), then the older fanart
-BACKDROP_FILES = ("backdrop.jpg", "keyart.jpg", "fanart.jpg")
+# looked for beside the movie, best first: a textless poster (Kodi's name for one), which
+# suits a portrait screen best, then a textless background, then the older fanart
+BACKDROP_FILES = ("keyart.jpg", "backdrop.jpg", "fanart.jpg")
 # a disc's files sit below these folders, and its artwork beside them
 _DISC_FOLDER = re.compile(r"^(bdmv|video_ts)$", re.IGNORECASE)
 

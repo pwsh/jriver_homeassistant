@@ -581,8 +581,8 @@ def test_backdrop_paths(filename: str, folder: str) -> None:
     """A backdrop is looked for beside the file, or beside a disc's folder."""
     sep = "/" if folder.startswith("/") else "\\"
     assert backdrop_paths(filename) == [
-        f"{folder}{sep}backdrop.jpg",
         f"{folder}{sep}keyart.jpg",
+        f"{folder}{sep}backdrop.jpg",
         f"{folder}{sep}fanart.jpg",
     ]
 
@@ -596,8 +596,8 @@ def test_no_folder_no_backdrop_paths(filename: str) -> None:
 @pytest.mark.parametrize(
     ("present", "chosen"),
     [
-        (("backdrop.jpg", "keyart.jpg", "fanart.jpg"), "backdrop.jpg"),
-        (("keyart.jpg", "fanart.jpg"), "keyart.jpg"),
+        (("keyart.jpg", "backdrop.jpg", "fanart.jpg"), "keyart.jpg"),
+        (("backdrop.jpg", "fanart.jpg"), "backdrop.jpg"),
         (("fanart.jpg",), "fanart.jpg"),
     ],
 )
@@ -609,7 +609,7 @@ async def test_backdrop_takes_the_best_image_beside_the_movie(
     present: tuple[str, ...],
     chosen: str,
 ) -> None:
-    """backdrop.jpg, then keyart.jpg, then fanart.jpg."""
+    """keyart.jpg, then backdrop.jpg, then fanart.jpg."""
     for index, name in enumerate(present):
         mock_media_server.image_files[rf"{THOR}\{name}"] = image(1600 + index, 900)
     url = await _backdrop(hass, mock_media_server, rf"{THOR}\Thor.mkv")
@@ -672,7 +672,7 @@ async def test_backdrop_is_fetched_once(
     hass_client_no_auth,
 ) -> None:
     """get_movie fetches the backdrop, and its URL is then served from the cache."""
-    mock_media_server.image_files[rf"{THOR}\backdrop.jpg"] = image(1920, 1080)
+    mock_media_server.image_files[rf"{THOR}\keyart.jpg"] = image(1920, 1080)
     url = await _backdrop(hass, mock_media_server, rf"{THOR}\Thor.mkv")
     client = await hass_client_no_auth()
     for _ in range(2):
@@ -688,7 +688,7 @@ async def test_backdrop_url_outlives_the_cache(
     freezer,
 ) -> None:
     """After the cache forgets it, the URL still works for its hour and more."""
-    mock_media_server.image_files[rf"{THOR}\backdrop.jpg"] = image(1920, 1080)
+    mock_media_server.image_files[rf"{THOR}\keyart.jpg"] = image(1920, 1080)
     url = await _backdrop(hass, mock_media_server, rf"{THOR}\Thor.mkv")
     client = await hass_client_no_auth()
     freezer.tick(3000)
@@ -705,7 +705,7 @@ async def test_backdrop_needs_its_signature(
     hass_client_no_auth,
 ) -> None:
     """Without the signature, a backdrop URL is refused."""
-    mock_media_server.image_files[rf"{THOR}\backdrop.jpg"] = image(1920, 1080)
+    mock_media_server.image_files[rf"{THOR}\keyart.jpg"] = image(1920, 1080)
     url = await _backdrop(hass, mock_media_server, rf"{THOR}\Thor.mkv")
     client = await hass_client_no_auth()
     assert (await client.get(url.split("?")[0])).status == 403
@@ -720,7 +720,7 @@ async def test_backdrop_while_unreachable(
     freezer,
 ) -> None:
     """A backdrop JRiver can't supply right now is not reported as missing."""
-    mock_media_server.image_files[rf"{THOR}\backdrop.jpg"] = image(1920, 1080)
+    mock_media_server.image_files[rf"{THOR}\keyart.jpg"] = image(1920, 1080)
     url = await _backdrop(hass, mock_media_server, rf"{THOR}\Thor.mkv")
     freezer.tick(3700)
     mock_media_server.fail["get_image_file"] = CannotConnectError("refused")
