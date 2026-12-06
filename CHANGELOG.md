@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Fix `media_player.media_pause` resuming a movie that was already paused.
+- Fix the `jriver.get_movie` docs, where the rest of the page showed as code.
+
 ## 2.2.0
 
 - Add `max_rating` to `jriver.list_movies`, and `rating` to `jriver.get_movie`.

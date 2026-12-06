@@ -321,6 +321,8 @@ baseline JPEG.
 
 ## `jriver.get_movie`
 
+Takes `entity_id`, `key`, `poster_width` (190) and `poster_height` (282).
+
 Returns the `key`, `title`, `year`, `runtime_minutes`, `genres`, `rating`, `description` and
 `poster` of a single video. `rating` is the `MPAA Rating` text as Media Center holds it, such as
 `PG-13` or `NR`, or null.
@@ -336,7 +338,7 @@ versions:
     label: 2160p HDR
   - key: "9120"
     label: 1080p
-``` Takes `entity_id`, `key`, `poster_width` (190) and `poster_height` (282).
+```
 
 ## `jriver.list_genres`
 

@@ -289,8 +289,12 @@ class MediaServer:
         return ok
 
     async def pause(self, zone: Zone | str | None = None) -> bool:
-        """Send pause command."""
-        ok, _ = await self._conn.get_as_dict("Playback/Pause", params=self._zone_params(zone))
+        """Pause playback; does nothing if already paused.
+
+        MCWS toggles when State is left out, so a paused zone would resume.
+        """
+        params = {"State": "1", **self._zone_params(zone)}
+        ok, _ = await self._conn.get_as_dict("Playback/Pause", params=params)
         return ok
 
     async def stop(self, zone: Zone | str | None = None) -> bool:

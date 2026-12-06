@@ -252,6 +252,16 @@ async def test_simple_commands(fake, make_server, method: str, path: str) -> Non
     assert fake.count(path) == 1
 
 
+async def test_pause_never_toggles(fake, make_server) -> None:
+    """Pause sends State=1, so a paused zone stays paused."""
+    fake.set("Playback/Pause", OK)
+    ms = await make_server()
+    assert await ms.pause() is True
+    assert fake.params("Playback/Pause") == {"State": "1"}
+    await ms.pause("Den")
+    assert fake.params("Playback/Pause") == {"State": "1", "Zone": "Den", "ZoneType": "Name"}
+
+
 async def test_simple_commands_failure(fake, make_server) -> None:
     """A Failure status is reported as False."""
     fake.set("Playback/Play", '<Response Status="Failure"/>')
