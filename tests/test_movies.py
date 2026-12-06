@@ -582,7 +582,7 @@ def test_backdrop_paths(filename: str, folder: str) -> None:
     sep = "/" if folder.startswith("/") else "\\"
     assert backdrop_paths(filename) == [
         f"{folder}{sep}keyart.jpg",
-        f"{folder}{sep}backdrop.jpg",
+        f"{folder}{sep}panel-backdrop.jpg",
         f"{folder}{sep}fanart.jpg",
     ]
 
@@ -596,8 +596,8 @@ def test_no_folder_no_backdrop_paths(filename: str) -> None:
 @pytest.mark.parametrize(
     ("present", "chosen"),
     [
-        (("keyart.jpg", "backdrop.jpg", "fanart.jpg"), "keyart.jpg"),
-        (("backdrop.jpg", "fanart.jpg"), "backdrop.jpg"),
+        (("keyart.jpg", "panel-backdrop.jpg", "fanart.jpg"), "keyart.jpg"),
+        (("panel-backdrop.jpg", "fanart.jpg"), "panel-backdrop.jpg"),
         (("fanart.jpg",), "fanart.jpg"),
     ],
 )
@@ -609,7 +609,7 @@ async def test_backdrop_takes_the_best_image_beside_the_movie(
     present: tuple[str, ...],
     chosen: str,
 ) -> None:
-    """keyart.jpg, then backdrop.jpg, then fanart.jpg."""
+    """keyart.jpg, then panel-backdrop.jpg, then fanart.jpg."""
     for index, name in enumerate(present):
         mock_media_server.image_files[rf"{THOR}\{name}"] = image(1600 + index, 900)
     url = await _backdrop(hass, mock_media_server, rf"{THOR}\Thor.mkv")
@@ -627,7 +627,7 @@ async def test_backdrop_fills_the_box(
     height: int,
 ) -> None:
     """A backdrop is a baseline JPEG of exactly the size asked for, cropped not squashed."""
-    mock_media_server.image_files[rf"{THOR}\backdrop.jpg"] = image(width, height)
+    mock_media_server.image_files[rf"{THOR}\panel-backdrop.jpg"] = image(width, height)
     url = await _backdrop(hass, mock_media_server, rf"{THOR}\Thor.mkv")
     client = await hass_client_no_auth()
     response = await client.get(url)
@@ -738,6 +738,6 @@ async def test_copy_without_a_backdrop_borrows_one(
     ]
     mock_media_server.search_results = files
     mock_media_server.files = {str(f["Key"]): f for f in files}
-    mock_media_server.image_files[r"\\SERVER\4K\Orbit\backdrop.jpg"] = image(1920, 1080)
+    mock_media_server.image_files[r"\\SERVER\4K\Orbit\panel-backdrop.jpg"] = image(1920, 1080)
     assert "/backdrop/" in (await call(hass, SERVICE_GET_MOVIE, key="2"))["backdrop"]
     assert "/1/480x800" in (await call(hass, SERVICE_GET_MOVIE, key="2"))["backdrop"]

@@ -10,6 +10,11 @@ nav_order: 12
 > [repository](https://github.com/pwsh/jriver_homeassistant/blob/main/CHANGELOG.md) is
 > canonical; if the two disagree, believe the repository.
 
+## Unreleased
+
+- Look for `panel-backdrop.jpg` instead of `backdrop.jpg` as the second backdrop, a name Plex and
+  Kodi ignore.
+
 ## 2.3.0
 
 - Add `backdrop` to `jriver.get_movie`: artwork beside the video, cropped to fill the size asked
