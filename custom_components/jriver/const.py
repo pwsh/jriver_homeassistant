@@ -69,6 +69,7 @@ MOVIE_DETAIL_FIELDS: Final = [
     "Date (year)",
     "Description",
     "Dimensions",
+    "Filename",
     "HDR Format",
 ]
 MAX_MOVIES_PER_PAGE: Final = 24
@@ -140,3 +141,5 @@ ATTR_OFFSET: Final = "offset"
 ATTR_KEY: Final = "key"
 ATTR_POSTER_WIDTH: Final = "poster_width"
 ATTR_POSTER_HEIGHT: Final = "poster_height"
+ATTR_BACKDROP_WIDTH: Final = "backdrop_width"
+ATTR_BACKDROP_HEIGHT: Final = "backdrop_height"

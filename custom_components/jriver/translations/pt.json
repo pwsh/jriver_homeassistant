@@ -455,6 +455,14 @@
         "poster_height": {
           "name": "Altura do cartaz",
           "description": "A altura da caixa onde cada cartaz tem de caber, em píxeis."
+        },
+        "backdrop_width": {
+          "name": "Largura do fundo",
+          "description": "A largura que a imagem de fundo tem de preencher, em píxeis."
+        },
+        "backdrop_height": {
+          "name": "Altura do fundo",
+          "description": "A altura que a imagem de fundo tem de preencher, em píxeis."
         }
       }
     },

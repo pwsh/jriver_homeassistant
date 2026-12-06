@@ -174,6 +174,7 @@ class FakeMediaServer:
         self.files: dict[str, dict] = {}
         self.unknown_keys: set[str] = set()
         self.images: dict[int, bytes] = {}
+        self.image_files: dict[str, bytes] = {}
         self.calls: list[tuple[str, tuple, dict]] = []
         self.fail: dict[str, BaseException] = {}
         self.closed = False
@@ -310,6 +311,11 @@ class FakeMediaServer:
         """Return the artwork for a file."""
         self._record("get_file_image", file_key)
         return self.images.get(file_key)
+
+    async def get_image_file(self, path: str) -> bytes | None:
+        """Return an image file by its path on the server."""
+        self._record("get_image_file", path)
+        return self.image_files.get(path)
 
     def make_url(self, path: str) -> str:
         """Build an absolute URL."""

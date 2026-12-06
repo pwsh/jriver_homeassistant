@@ -455,6 +455,14 @@
         "poster_height": {
           "name": "Poster height",
           "description": "The height of the box each poster must fit in, in pixels."
+        },
+        "backdrop_width": {
+          "name": "Backdrop width",
+          "description": "The width the backdrop must fill, in pixels."
+        },
+        "backdrop_height": {
+          "name": "Backdrop height",
+          "description": "The height the backdrop must fill, in pixels."
         }
       }
     },

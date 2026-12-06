@@ -10,7 +10,7 @@ from .const import DEFAULT_TURN_OFF_BEHAVIOUR, TurnOffBehaviour
 from .coordinator import MediaServerUpdateCoordinator
 from .mcws import MediaServer
 from .movies import MovieLibrary
-from .posters import PosterCache
+from .posters import BackdropCache, PosterCache
 
 
 @dataclass
@@ -22,6 +22,7 @@ class JRiverRuntimeData:
     server_name: str
     movies: MovieLibrary
     posters: PosterCache
+    backdrops: BackdropCache
     zones: list[str] = field(default_factory=list)
     browse_paths: list[str] = field(default_factory=list)
     extra_fields: list[str] = field(default_factory=list)

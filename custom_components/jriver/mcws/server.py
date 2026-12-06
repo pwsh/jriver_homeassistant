@@ -10,6 +10,7 @@ from collections.abc import Sequence
 from enum import Enum
 import logging
 import time
+from typing import Any
 from xml.etree import ElementTree
 
 from aiohttp import ClientResponse, ClientResponseError
@@ -650,6 +651,14 @@ class MediaServer:
 
     async def get_file_image(self, file_key: int) -> bytes | None:
         """Get the full size artwork for a file, or None if it has none."""
+        return await self._get_image({"File": file_key})
+
+    async def get_image_file(self, path: str) -> bytes | None:
+        """Get an image file by its path on the server, or None if it isn't there."""
+        return await self._get_image({"File": path, "FileType": "Filename"})
+
+    async def _get_image(self, params: dict[str, Any]) -> bytes | None:
+        """Get full size artwork from File/GetImage, or None if there is none."""
 
         async def _read(resp: ClientResponse) -> bytes:
             return await resp.read()
@@ -659,10 +668,10 @@ class MediaServer:
                 "File/GetImage",
                 lambda data: (True, data),
                 _read,
-                params={"File": file_key, "Type": "Full", "Format": "jpg"},
+                params={**params, "Type": "Full", "Format": "jpg"},
             )
         except MediaServerError as err:
-            _LOGGER.debug("No artwork for file %s: %s", file_key, err)
+            _LOGGER.debug("No artwork for %s: %s", params["File"], err)
             return None
         except CannotConnectError as err:
             cause = err.__cause__

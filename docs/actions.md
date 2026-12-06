@@ -321,7 +321,8 @@ baseline JPEG.
 
 ## `jriver.get_movie`
 
-Takes `entity_id`, `key`, `poster_width` (190) and `poster_height` (282).
+Takes `entity_id`, `key`, `poster_width` (190), `poster_height` (282), `backdrop_width` (480)
+and `backdrop_height` (800).
 
 Returns the `key`, `title`, `year`, `runtime_minutes`, `genres`, `rating`, `description` and
 `poster` of a single video. `rating` is the `MPAA Rating` text as Media Center holds it, such as
@@ -339,6 +340,21 @@ versions:
   - key: "9120"
     label: 1080p
 ```
+
+`backdrop` is a path to artwork for behind the controls of a now playing screen, or null. It
+comes from an image beside the video, the first of these that Media Center can read:
+
+1. `backdrop.jpg`, meant for a textless background;
+2. `keyart.jpg`, Kodi's name for a poster without text;
+3. `fanart.jpg`.
+
+For a disc, the images sit beside its `BDMV` or `VIDEO_TS` folder. When the video has none, the
+backdrop of another copy of the movie is used. Media Center reads the image from its own
+computer, so nothing needs setting up in Home Assistant.
+
+Unlike a poster, the backdrop fills the box: it is scaled until it covers `backdrop_width` ×
+`backdrop_height` and cropped evenly, so it is exactly that size. Backdrop paths need no login,
+last 2 hours, and return a baseline JPEG.
 
 ## `jriver.list_genres`
 

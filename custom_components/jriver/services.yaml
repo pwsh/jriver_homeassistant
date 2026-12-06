@@ -303,6 +303,20 @@ get_movie:
           min: 32
           max: 800
           mode: box
+    backdrop_width:
+      default: 480
+      selector:
+        number:
+          min: 32
+          max: 800
+          mode: box
+    backdrop_height:
+      default: 800
+      selector:
+        number:
+          min: 32
+          max: 800
+          mode: box
 
 list_genres:
   fields:

@@ -19,6 +19,7 @@ from custom_components.jriver.const import (
     SERVICE_LIST_MOVIES,
 )
 from custom_components.jriver.mcws import CannotConnectError
+from custom_components.jriver.posters import backdrop_paths
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
@@ -311,6 +312,7 @@ async def test_get_movie(
         "runtime_minutes": 114,
         "genres": ["Science fiction"],
         "rating": "PG-13",
+        "backdrop": None,
         "versions": [{"key": "18234", "label": None}],
     }
 
@@ -329,6 +331,7 @@ async def test_get_movie_with_nothing_known(
         "rating": None,
         "description": "",
         "poster": None,
+        "backdrop": None,
         "versions": [{"key": "7", "label": None}],
     }
 
@@ -554,3 +557,187 @@ async def test_no_artwork_has_no_poster(
     """A movie without artwork has a null poster."""
     mock_media_server.search_results = [movie(1, "A", **{"Image File": ""})]
     assert (await call(hass, SERVICE_LIST_MOVIES))["movies"][0]["poster"] is None
+
+
+THOR = r"\\SERVER\Movies\Thor Ragnarok (2017)"
+
+
+async def _backdrop(hass: HomeAssistant, server: FakeMediaServer, filename: str, **size):
+    server.files["609"] = movie(609, "Thor: Ragnarok", Filename=filename)
+    return (await call(hass, SERVICE_GET_MOVIE, key="609", **size))["backdrop"]
+
+
+@pytest.mark.parametrize(
+    ("filename", "folder"),
+    [
+        (rf"{THOR}\Thor.mkv", THOR),
+        (rf"{THOR}\BDMV\index.bdmv", THOR),
+        (rf"{THOR}\BDMV\STREAM\00800.m2ts", THOR),
+        (rf"{THOR}\video_ts\VIDEO_TS.IFO", THOR),
+        ("/mnt/movies/Thor/Thor.mkv", "/mnt/movies/Thor"),
+    ],
+)
+def test_backdrop_paths(filename: str, folder: str) -> None:
+    """A backdrop is looked for beside the file, or beside a disc's folder."""
+    sep = "/" if folder.startswith("/") else "\\"
+    assert backdrop_paths(filename) == [
+        f"{folder}{sep}backdrop.jpg",
+        f"{folder}{sep}keyart.jpg",
+        f"{folder}{sep}fanart.jpg",
+    ]
+
+
+@pytest.mark.parametrize("filename", ["", "Thor.mkv"])
+def test_no_folder_no_backdrop_paths(filename: str) -> None:
+    """A file without a folder has nowhere to look."""
+    assert backdrop_paths(filename) == []
+
+
+@pytest.mark.parametrize(
+    ("present", "chosen"),
+    [
+        (("backdrop.jpg", "keyart.jpg", "fanart.jpg"), "backdrop.jpg"),
+        (("keyart.jpg", "fanart.jpg"), "keyart.jpg"),
+        (("fanart.jpg",), "fanart.jpg"),
+    ],
+)
+async def test_backdrop_takes_the_best_image_beside_the_movie(
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    mock_media_server: FakeMediaServer,
+    hass_client_no_auth,
+    present: tuple[str, ...],
+    chosen: str,
+) -> None:
+    """backdrop.jpg, then keyart.jpg, then fanart.jpg."""
+    for index, name in enumerate(present):
+        mock_media_server.image_files[rf"{THOR}\{name}"] = image(1600 + index, 900)
+    url = await _backdrop(hass, mock_media_server, rf"{THOR}\Thor.mkv")
+    assert url.startswith("/api/jriver/backdrop/")
+    assert mock_media_server.calls_to("get_image_file")[-1][0][0] == rf"{THOR}\{chosen}"
+
+
+@pytest.mark.parametrize(("width", "height"), [(3840, 2160), (1000, 1500)], ids=["16:9", "2:3"])
+async def test_backdrop_fills_the_box(
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    mock_media_server: FakeMediaServer,
+    hass_client_no_auth,
+    width: int,
+    height: int,
+) -> None:
+    """A backdrop is a baseline JPEG of exactly the size asked for, cropped not squashed."""
+    mock_media_server.image_files[rf"{THOR}\backdrop.jpg"] = image(width, height)
+    url = await _backdrop(hass, mock_media_server, rf"{THOR}\Thor.mkv")
+    client = await hass_client_no_auth()
+    response = await client.get(url)
+    body = await response.read()
+    assert response.status == 200
+    assert response.headers["Content-Type"] == "image/jpeg"
+    assert response.headers["Content-Length"] == str(len(body))
+    with Image.open(io.BytesIO(body)) as backdrop:
+        assert backdrop.format == "JPEG"
+        assert "progressive" not in backdrop.info
+        assert backdrop.size == (480, 800)
+
+
+async def test_backdrop_size_can_be_chosen(
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    mock_media_server: FakeMediaServer,
+    hass_client_no_auth,
+) -> None:
+    """backdrop_width and backdrop_height set the size."""
+    mock_media_server.image_files[rf"{THOR}\fanart.jpg"] = image(1920, 1080)
+    url = await _backdrop(
+        hass, mock_media_server, rf"{THOR}\Thor.mkv", backdrop_width=800, backdrop_height=480
+    )
+    client = await hass_client_no_auth()
+    with Image.open(io.BytesIO(await (await client.get(url)).read())) as backdrop:
+        assert backdrop.size == (800, 480)
+
+
+async def test_no_image_no_backdrop(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """With none of the images beside the movie, backdrop is null."""
+    assert await _backdrop(hass, mock_media_server, rf"{THOR}\Thor.mkv") is None
+    assert len(mock_media_server.calls_to("get_image_file")) == 3
+
+
+async def test_backdrop_is_fetched_once(
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    mock_media_server: FakeMediaServer,
+    hass_client_no_auth,
+) -> None:
+    """get_movie fetches the backdrop, and its URL is then served from the cache."""
+    mock_media_server.image_files[rf"{THOR}\backdrop.jpg"] = image(1920, 1080)
+    url = await _backdrop(hass, mock_media_server, rf"{THOR}\Thor.mkv")
+    client = await hass_client_no_auth()
+    for _ in range(2):
+        assert (await client.get(url)).status == 200
+    assert len(mock_media_server.calls_to("get_image_file")) == 1
+
+
+async def test_backdrop_url_outlives_the_cache(
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    mock_media_server: FakeMediaServer,
+    hass_client_no_auth,
+    freezer,
+) -> None:
+    """After the cache forgets it, the URL still works for its hour and more."""
+    mock_media_server.image_files[rf"{THOR}\backdrop.jpg"] = image(1920, 1080)
+    url = await _backdrop(hass, mock_media_server, rf"{THOR}\Thor.mkv")
+    client = await hass_client_no_auth()
+    freezer.tick(3000)
+    assert (await client.get(url)).status == 200
+    freezer.tick(1000)
+    assert (await client.get(url)).status == 200
+    assert len(mock_media_server.calls_to("get_image_file")) == 2
+
+
+async def test_backdrop_needs_its_signature(
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    mock_media_server: FakeMediaServer,
+    hass_client_no_auth,
+) -> None:
+    """Without the signature, a backdrop URL is refused."""
+    mock_media_server.image_files[rf"{THOR}\backdrop.jpg"] = image(1920, 1080)
+    url = await _backdrop(hass, mock_media_server, rf"{THOR}\Thor.mkv")
+    client = await hass_client_no_auth()
+    assert (await client.get(url.split("?")[0])).status == 403
+    assert (await client.get(url.replace("/609/", "/610/"))).status == 403
+
+
+async def test_backdrop_while_unreachable(
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    mock_media_server: FakeMediaServer,
+    hass_client_no_auth,
+    freezer,
+) -> None:
+    """A backdrop JRiver can't supply right now is not reported as missing."""
+    mock_media_server.image_files[rf"{THOR}\backdrop.jpg"] = image(1920, 1080)
+    url = await _backdrop(hass, mock_media_server, rf"{THOR}\Thor.mkv")
+    freezer.tick(3700)
+    mock_media_server.fail["get_image_file"] = CannotConnectError("refused")
+    client = await hass_client_no_auth()
+    assert (await client.get(url)).status == 502
+
+
+async def test_copy_without_a_backdrop_borrows_one(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """A copy with nothing beside it shows the backdrop of another copy of the movie."""
+    files = [
+        movie(1, "Orbit", **tmdb(100, "3840 x 2160"), Filename=r"\\SERVER\4K\Orbit\Orbit.mkv"),
+        movie(2, "Orbit", **tmdb(100, "1920 x 1080"), Filename=r"\\SERVER\HD\Orbit\Orbit.mkv"),
+    ]
+    mock_media_server.search_results = files
+    mock_media_server.files = {str(f["Key"]): f for f in files}
+    mock_media_server.image_files[r"\\SERVER\4K\Orbit\backdrop.jpg"] = image(1920, 1080)
+    assert "/backdrop/" in (await call(hass, SERVICE_GET_MOVIE, key="2"))["backdrop"]
+    assert "/1/480x800" in (await call(hass, SERVICE_GET_MOVIE, key="2"))["backdrop"]

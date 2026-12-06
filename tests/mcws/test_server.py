@@ -562,6 +562,24 @@ async def test_get_file_image(fake, make_server) -> None:
     assert "Token" not in params
 
 
+async def test_get_image_file(fake, make_server) -> None:
+    """An image file is fetched by its path on the server."""
+    fake.set("File/GetImage", "image-bytes", content_type="image/jpeg")
+    ms = await make_server()
+    assert await ms.get_image_file(r"\\SERVER\Movies\Thor\fanart.jpg") == b"image-bytes"
+    params = fake.params("File/GetImage")
+    assert params["File"] == r"\\SERVER\Movies\Thor\fanart.jpg"
+    assert params["FileType"] == "Filename"
+    assert params["Type"] == "Full"
+
+
+async def test_get_image_file_missing(fake, make_server) -> None:
+    """JRiver answers 500 for a path with no image, which is None."""
+    fake.set("File/GetImage", FAILURE, status=500)
+    ms = await make_server()
+    assert await ms.get_image_file(r"\\SERVER\Movies\Thor\keyart.jpg") is None
+
+
 @pytest.mark.parametrize("status", [404, 500])
 async def test_get_file_image_missing(fake, make_server, status: int) -> None:
     """Missing artwork is None, not a connection failure."""

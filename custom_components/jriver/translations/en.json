@@ -267,6 +267,14 @@
     "get_movie": {
       "description": "Returns the details of a single video.",
       "fields": {
+        "backdrop_height": {
+          "description": "The height the backdrop must fill, in pixels.",
+          "name": "Backdrop height"
+        },
+        "backdrop_width": {
+          "description": "The width the backdrop must fill, in pixels.",
+          "name": "Backdrop width"
+        },
         "entity_id": {
           "description": "A JRiver media player belonging to the server.",
           "name": "Entity"

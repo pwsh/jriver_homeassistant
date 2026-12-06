@@ -27,6 +27,8 @@ from homeassistant.helpers import (
 from homeassistant.helpers.typing import VolDictType
 
 from .const import (
+    ATTR_BACKDROP_HEIGHT,
+    ATTR_BACKDROP_WIDTH,
     ATTR_CURRENT,
     ATTR_DELTA,
     ATTR_FIELDS,
@@ -72,6 +74,7 @@ from .movies import (
     RATINGS,
     SORT_RECENT,
     SORT_TITLE,
+    Movie,
     has_artwork,
     parse_copy,
     parse_description,
@@ -80,7 +83,7 @@ from .movies import (
     parse_runtime,
     parse_year,
 )
-from .posters import async_poster_url
+from .posters import async_backdrop_url, async_poster_url
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -162,6 +165,8 @@ GET_MOVIE_SCHEMA = vol.Schema(
         vol.Required(ATTR_KEY): cv.string,
         vol.Optional(ATTR_POSTER_WIDTH, default=190): POSTER_SIZE,
         vol.Optional(ATTR_POSTER_HEIGHT, default=282): POSTER_SIZE,
+        vol.Optional(ATTR_BACKDROP_WIDTH, default=480): POSTER_SIZE,
+        vol.Optional(ATTR_BACKDROP_HEIGHT, default=800): POSTER_SIZE,
     }
 )
 LIST_GENRES_SCHEMA = vol.Schema({vol.Required(ATTR_ENTITY_ID): cv.entity_id})
@@ -339,6 +344,23 @@ async def _async_list_movies(call: ServiceCall) -> ServiceResponse:
     }
 
 
+async def _find_backdrop(
+    entry: JRiverConfigEntry, file: dict, movie: Movie | None, size: tuple[int, int]
+) -> int | None:
+    """Return the key whose backdrop to show: the file's own, else another copy's.
+
+    Fetching it now lets a movie without one say so, and its URL is then served from cache.
+    """
+    key = int(file["Key"])
+    backdrops = entry.runtime_data.backdrops
+    if await backdrops.get(key, *size, filename=str(file.get("Filename") or "")) is not None:
+        return key
+    for copy in movie.copies if movie else ():
+        if copy.key != key and await backdrops.get(copy.key, *size) is not None:
+            return copy.key
+    return None
+
+
 async def _async_get_movie(call: ServiceCall) -> ServiceResponse:
     """Return the details of a single video."""
     entry = _reachable_entry(call)
@@ -352,6 +374,8 @@ async def _async_get_movie(call: ServiceCall) -> ServiceResponse:
                 translation_placeholders={"key": key},
             )
         movie = await entry.runtime_data.movies.find(int(file["Key"]))
+        backdrop_size = (call.data[ATTR_BACKDROP_WIDTH], call.data[ATTR_BACKDROP_HEIGHT])
+        backdrop_key = await _find_backdrop(entry, file, movie, backdrop_size)
     copies = movie.copies if movie else (parse_copy(file),)
     poster_key = int(file["Key"]) if has_artwork(file) else movie.poster_key if movie else None
     size = (call.data[ATTR_POSTER_WIDTH], call.data[ATTR_POSTER_HEIGHT])
@@ -365,6 +389,9 @@ async def _async_get_movie(call: ServiceCall) -> ServiceResponse:
         "description": parse_description(file),
         "poster": async_poster_url(call.hass, entry.entry_id, poster_key, *size)
         if poster_key is not None
+        else None,
+        "backdrop": async_backdrop_url(call.hass, entry.entry_id, backdrop_key, *backdrop_size)
+        if backdrop_key is not None
         else None,
         "versions": [{"key": str(c.key), "label": c.label} for c in copies],
     }
