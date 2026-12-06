@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.2.1
 
 - Fix `media_player.media_pause` resuming a movie that was already paused.
 - Fix the `jriver.get_movie` docs, where the rest of the page showed as code.

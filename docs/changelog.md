@@ -10,7 +10,7 @@ nav_order: 12
 > [repository](https://github.com/pwsh/jriver_homeassistant/blob/main/CHANGELOG.md) is
 > canonical; if the two disagree, believe the repository.
 
-## Unreleased
+## 2.2.1
 
 - Fix `media_player.media_pause` resuming a movie that was already paused.
 - Fix the `jriver.get_movie` docs, where the rest of the page showed as code.
