@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.4.0
 
 - Add `audio` to each copy in `jriver.get_movie`'s `versions`, such as `Atmos` or `DTS-HD MA 5.1`.
 
