@@ -333,12 +333,19 @@ Returns the `key`, `title`, `year`, `runtime_minutes`, `genres`, `rating`, `desc
 the video asked about, so offer a choice only when there's more than one. Labels go by the
 picture's width, so a widescreen 1920 × 800 film is still `1080p`.
 
+Each copy's `audio` names its main soundtrack, the first track in Media Center's `Audio Codec`,
+or is null when that's unknown. Atmos and DTS:X tracks are just `Atmos` and `DTS:X`. Any other
+is its codec followed by the speaker layout from `Channels`, such as `DTS-HD MA 7.1` or
+`AAC 2.0`. Copies often differ in sound as well as picture, so show both when offering a choice.
+
 ```yaml
 versions:
   - key: "18234"
     label: 2160p HDR
+    audio: Atmos
   - key: "9120"
     label: 1080p
+    audio: AAC 2.0
 ```
 
 `backdrop` is a path to artwork for behind the controls of a now playing screen, or null. It

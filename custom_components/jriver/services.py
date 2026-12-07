@@ -393,7 +393,7 @@ async def _async_get_movie(call: ServiceCall) -> ServiceResponse:
         "backdrop": async_backdrop_url(call.hass, entry.entry_id, backdrop_key, *backdrop_size)
         if backdrop_key is not None
         else None,
-        "versions": [{"key": str(c.key), "label": c.label} for c in copies],
+        "versions": [{"key": str(c.key), "label": c.label, "audio": c.audio} for c in copies],
     }
 
 

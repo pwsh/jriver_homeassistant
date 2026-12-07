@@ -23,6 +23,11 @@ _DIMENSIONS = re.compile(r"(\d+)\s*[xX×]\s*(\d+)")
 # the narrowest picture of each label, by width so widescreen films aren't counted down
 _RESOLUTIONS = ((3200, "2160p"), (1800, "1080p"), (1200, "720p"), (1, "SD"))
 
+# channel counts as speaker layouts; others are shown as a count
+_LAYOUTS = {1: "1.0", 2: "2.0", 6: "5.1", 7: "6.1", 8: "7.1"}
+# codecs shown by a shorter name, as JRiver names some by their profile
+_CODEC_NAMES = (("AAC", "AAC"), ("PCM", "PCM"))
+
 # film ratings from least to most restricted, for filtering by a maximum rating
 RATINGS = ("G", "PG", "PG-13", "R", "NC-17")
 # US TV ratings, as Plex gives some movies, at the film rating they match
@@ -43,6 +48,7 @@ class Copy:
     key: int
     width: int | None = None
     hdr: bool = False
+    audio: str | None = None
 
     @property
     def label(self) -> str | None:
@@ -110,6 +116,26 @@ def rating_level(rating: str | None) -> int | None:
     return RATINGS.index(rating) if rating in RATINGS else None
 
 
+def parse_audio(file: dict) -> str | None:
+    """Describe the main soundtrack, such as Atmos or DTS-HD MA 5.1, or None if unknown.
+
+    That is the first entry in Audio Codec, with Channels as its layout. Atmos and DTS:X
+    carry their own layout, so only their names are given.
+    """
+    codec = str(file.get("Audio Codec") or "").split(";")[0].strip()
+    if not codec:
+        return None
+    if "atmos" in codec.lower():
+        return "Atmos"
+    if "dts:x" in codec.lower():
+        return "DTS:X"
+    codec = next((name for start, name in _CODEC_NAMES if codec.startswith(start)), codec)
+    channels = int(_as_float(file.get("Channels")))
+    if channels <= 0:
+        return codec
+    return f"{codec} {_LAYOUTS.get(channels, f'{channels} ch')}"
+
+
 def parse_copy(file: dict) -> Copy:
     """Return what distinguishes this copy of a movie from others."""
     match = _DIMENSIONS.search(str(file.get("Dimensions") or ""))
@@ -117,6 +143,7 @@ def parse_copy(file: dict) -> Copy:
         key=int(file["Key"]),
         width=int(match.group(1)) if match else None,
         hdr=bool(str(file.get("HDR Format") or "").strip()),
+        audio=parse_audio(file),
     )
 
 

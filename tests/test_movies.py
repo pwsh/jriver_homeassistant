@@ -19,6 +19,7 @@ from custom_components.jriver.const import (
     SERVICE_LIST_MOVIES,
 )
 from custom_components.jriver.mcws import CannotConnectError
+from custom_components.jriver.movies import parse_audio
 from custom_components.jriver.posters import backdrop_paths
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
@@ -232,12 +233,12 @@ async def test_get_movie_lists_its_versions(
     mock_media_server.search_results = files
     mock_media_server.files = {str(f["Key"]): f for f in files}
     versions = [
-        {"key": "2", "label": "2160p HDR"},
-        {"key": "3", "label": "2160p"},
-        {"key": "1", "label": "1080p"},
-        {"key": "5", "label": "720p"},
-        {"key": "4", "label": "SD"},
-        {"key": "6", "label": None},
+        {"key": "2", "label": "2160p HDR", "audio": None},
+        {"key": "3", "label": "2160p", "audio": None},
+        {"key": "1", "label": "1080p", "audio": None},
+        {"key": "5", "label": "720p", "audio": None},
+        {"key": "4", "label": "SD", "audio": None},
+        {"key": "6", "label": None, "audio": None},
     ]
     for key in ("1", "2"):
         response = await call(hass, SERVICE_GET_MOVIE, key=key)
@@ -255,10 +256,10 @@ async def test_get_movie_with_one_copy(
     mock_media_server.files["1"] = movie(1, "A", **tmdb(100, "1920 x 1080"))
     mock_media_server.files["7"] = {"Key": 7, "Name": "Song", "Media Type": "Audio"}
     assert (await call(hass, SERVICE_GET_MOVIE, key="1"))["versions"] == [
-        {"key": "1", "label": "1080p"}
+        {"key": "1", "label": "1080p", "audio": None}
     ]
     assert (await call(hass, SERVICE_GET_MOVIE, key="7"))["versions"] == [
-        {"key": "7", "label": None}
+        {"key": "7", "label": None, "audio": None}
     ]
 
 
@@ -313,7 +314,7 @@ async def test_get_movie(
         "genres": ["Science fiction"],
         "rating": "PG-13",
         "backdrop": None,
-        "versions": [{"key": "18234", "label": None}],
+        "versions": [{"key": "18234", "label": None, "audio": None}],
     }
 
 
@@ -332,7 +333,7 @@ async def test_get_movie_with_nothing_known(
         "description": "",
         "poster": None,
         "backdrop": None,
-        "versions": [{"key": "7", "label": None}],
+        "versions": [{"key": "7", "label": None, "audio": None}],
     }
 
 
@@ -741,3 +742,52 @@ async def test_copy_without_a_backdrop_borrows_one(
     mock_media_server.image_files[r"\\SERVER\4K\Orbit\panel-backdrop.jpg"] = image(1920, 1080)
     assert "/backdrop/" in (await call(hass, SERVICE_GET_MOVIE, key="2"))["backdrop"]
     assert "/1/480x800" in (await call(hass, SERVICE_GET_MOVIE, key="2"))["backdrop"]
+
+
+@pytest.mark.parametrize(
+    ("codec", "channels", "audio"),
+    [
+        ("TrueHD Atmos;AC-3;AC-3", 8, "Atmos"),
+        ("Dolby TrueHD + Dolby Atmos", 8, "Atmos"),
+        ("E-AC3 Atmos", 6, "Atmos"),
+        ("Dolby Digital Plus + Dolby Atmos", 6, "Atmos"),
+        ("DTS:X", 8, "DTS:X"),
+        ("DTS-HD MA + DTS:X IMAX", 8, "DTS:X"),
+        ("DTS-HD MA;AC-3", 8, "DTS-HD MA 7.1"),
+        ("DTS", 6, "DTS 5.1"),
+        ("DTS-ES", 7, "DTS-ES 6.1"),
+        ("AAC LC", 2, "AAC 2.0"),
+        ("AAC HE-AACv2", 2, "AAC 2.0"),
+        ("PCM_S24LE", 1, "PCM 1.0"),
+        ("AC-3", 5, "AC-3 5 ch"),
+        ("FLAC", "", "FLAC"),
+        ("", 2, None),
+        (None, None, None),
+    ],
+)
+def test_audio_names_the_main_soundtrack(codec, channels, audio) -> None:
+    """The first track's codec, shortened, with its speaker layout."""
+    assert parse_audio({"Audio Codec": codec, "Channels": channels}) == audio
+
+
+async def test_get_movie_versions_name_their_audio(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """Each copy says what its soundtrack is, so the full one can be chosen."""
+    files = [
+        movie(
+            609,
+            "Thor",
+            **tmdb(284053, "3840 x 2160", "HDR10"),
+            **{"Audio Codec": "TrueHD Atmos;AC-3", "Channels": 8},
+        ),
+        movie(
+            477746, "Thor", **tmdb(284053, "1920 x 800"), **{"Audio Codec": "DTS", "Channels": 6}
+        ),
+    ]
+    mock_media_server.search_results = files
+    mock_media_server.files = {str(f["Key"]): f for f in files}
+    assert (await call(hass, SERVICE_GET_MOVIE, key="477746"))["versions"] == [
+        {"key": "609", "label": "2160p HDR", "audio": "Atmos"},
+        {"key": "477746", "label": "1080p", "audio": "DTS 5.1"},
+    ]

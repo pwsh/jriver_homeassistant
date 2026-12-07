@@ -62,6 +62,8 @@ MOVIE_LIST_FIELDS: Final = [
     "TheMovieDB Movie ID",
     "Dimensions",
     "HDR Format",
+    "Audio Codec",
+    "Channels",
 ]
 MOVIE_DETAIL_FIELDS: Final = [
     *MOVIE_LIST_FIELDS,

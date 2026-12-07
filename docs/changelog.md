@@ -10,6 +10,10 @@ nav_order: 12
 > [repository](https://github.com/pwsh/jriver_homeassistant/blob/main/CHANGELOG.md) is
 > canonical; if the two disagree, believe the repository.
 
+## Unreleased
+
+- Add `audio` to each copy in `jriver.get_movie`'s `versions`, such as `Atmos` or `DTS-HD MA 5.1`.
+
 ## 2.3.1
 
 - Look for `panel-backdrop.jpg` instead of `backdrop.jpg` as the second backdrop, a name Plex and
