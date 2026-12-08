@@ -64,11 +64,11 @@ MOVIE_LIST_FIELDS: Final = [
     "HDR Format",
     "Audio Codec",
     "Channels",
+    "Date (year)",
+    "Date",
 ]
 MOVIE_DETAIL_FIELDS: Final = [
     *MOVIE_LIST_FIELDS,
-    "Date",
-    "Date (year)",
     "Description",
     "Dimensions",
     "Filename",
@@ -76,6 +76,10 @@ MOVIE_DETAIL_FIELDS: Final = [
 ]
 MAX_MOVIES_PER_PAGE: Final = 24
 MAX_DESCRIPTION_LENGTH: Final = 400
+MAX_QUERY_LENGTH: Final = 64
+MAX_JUMP_LENGTH: Final = 3
+# jump_to's value for titles starting with a digit or symbol, which sort first
+JUMP_TO_START: Final = "#"
 MIN_POSTER_SIZE: Final = 32
 MAX_POSTER_SIZE: Final = 800
 
@@ -140,6 +144,7 @@ ATTR_SORT: Final = "sort"
 ATTR_GENRE: Final = "genre"
 ATTR_MAX_RATING: Final = "max_rating"
 ATTR_OFFSET: Final = "offset"
+ATTR_JUMP_TO: Final = "jump_to"
 ATTR_KEY: Final = "key"
 ATTR_POSTER_WIDTH: Final = "poster_width"
 ATTR_POSTER_HEIGHT: Final = "poster_height"

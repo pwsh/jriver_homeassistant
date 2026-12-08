@@ -282,7 +282,8 @@ async def test_nine_movies_stay_small(
 ) -> None:
     """Panels have little memory."""
     mock_media_server.search_results = [
-        movie(1866760 + i, "A Fairly Long Movie Title: The Sequel") for i in range(9)
+        movie(1866760 + i, "A Fairly Long Movie Title: The Sequel", **{"Date (year)": "2017"})
+        for i in range(9)
     ]
     response = await call(hass, SERVICE_LIST_MOVIES)
     assert len(response["movies"]) == 9
@@ -791,3 +792,222 @@ async def test_get_movie_versions_name_their_audio(
         {"key": "609", "label": "2160p HDR", "audio": "Atmos"},
         {"key": "477746", "label": "1080p", "audio": "DTS 5.1"},
     ]
+
+
+TITLES = [
+    movie(1, "Thor: Ragnarok", **{"Date (year)": "2017"}),
+    movie(2, "Thor", **{"Date (year)": "2011"}),
+    movie(3, "Spider-Man", **{"Date (year)": "2002"}),
+    movie(4, "Amélie", genre="Comedy", **{"MPAA Rating": "R"}),
+    movie(5, "The Matrix", genre="Science Fiction", **{"MPAA Rating": "R"}),
+    movie(6, "Ragnarok Rising", genre="Science Fiction", **{"MPAA Rating": "PG"}),
+    movie(7, "10 Cloverfield Lane"),
+]
+
+
+def titles(response: dict) -> list[str]:
+    """Return the titles in a response."""
+    return [m["title"] for m in response["movies"]]
+
+
+@pytest.mark.parametrize(
+    ("query", "found"),
+    [
+        ("thor", ["Thor", "Thor: Ragnarok"]),
+        ("THOR", ["Thor", "Thor: Ragnarok"]),
+        ("rag", ["Ragnarok Rising", "Thor: Ragnarok"]),
+        ("thor rag", ["Thor: Ragnarok"]),
+        ("rag thor", ["Thor: Ragnarok"]),
+        ("thor: ragnarok!", ["Thor: Ragnarok"]),
+        ("amelie", ["Amélie"]),
+        ("AMÉLIE", ["Amélie"]),
+        ("spiderman", ["Spider-Man"]),
+        ("spider man", ["Spider-Man"]),
+        ("atrix", ["The Matrix"]),
+        (10, ["10 Cloverfield Lane"]),
+        ("zardoz", []),
+    ],
+)
+async def test_query_finds_titles(
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    mock_media_server: FakeMediaServer,
+    query,
+    found: list[str],
+) -> None:
+    """Every word must be in the title, anywhere, ignoring case, accents and punctuation."""
+    mock_media_server.search_results = TITLES
+    response = await call(hass, SERVICE_LIST_MOVIES, sort="title", query=query)
+    assert titles(response) == found
+    assert response["total"] == len(found)
+
+
+async def test_query_runs_on_over_spaces_only_from_a_word_start(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """Event Horizon has "thor" across its space, but not where a word starts."""
+    mock_media_server.search_results = [
+        movie(1, "Event Horizon"),
+        movie(2, "Thor"),
+        movie(3, "Spider-Man: Far From Home"),
+    ]
+    assert titles(await call(hass, SERVICE_LIST_MOVIES, query="thor")) == ["Thor"]
+    assert keys(await call(hass, SERVICE_LIST_MOVIES, query="manfar")) == ["3"]
+    assert keys(await call(hass, SERVICE_LIST_MOVIES, query="tho")) == ["2"]
+
+
+async def test_query_with_genre_and_rating(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """A query narrows the other filters."""
+    mock_media_server.search_results = TITLES
+    found = await call(
+        hass, SERVICE_LIST_MOVIES, query="r", genre="science fiction", max_rating="PG"
+    )
+    assert titles(found) == ["Ragnarok Rising"]
+
+
+async def test_query_pages_through_every_match(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """total counts the matches, and paging returns each once."""
+    mock_media_server.search_results = [movie(i, f"Star {i}") for i in range(1, 21)] + [
+        movie(i, f"Moon {i}") for i in range(21, 31)
+    ]
+    seen: list[str] = []
+    for offset in range(0, 27, 9):
+        page = await call(hass, SERVICE_LIST_MOVIES, query="star", offset=offset)
+        assert page["total"] == 20
+        seen += keys(page)
+    assert sorted(seen, key=int) == [str(i) for i in range(1, 21)]
+
+
+async def test_query_skips_tv_and_copies(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """Only movies are searched, and copies of one are a single entry."""
+    mock_media_server.search_results = [
+        movie(1, "Thor", **{"TheMovieDB Movie ID": 10195}),
+        movie(2, "Thor", **{"TheMovieDB Movie ID": 10195}),
+        movie(3, "Thor", **{"Media Sub Type": "TV Show"}),
+    ]
+    assert keys(await call(hass, SERVICE_LIST_MOVIES, query="thor")) == ["1"]
+
+
+async def test_query_finds_new_movies(
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    mock_media_server: FakeMediaServer,
+    freezer,
+) -> None:
+    """A search uses the same list, so a new movie is found once it refreshes."""
+    mock_media_server.search_results = [movie(1, "Alien")]
+    assert (await call(hass, SERVICE_LIST_MOVIES, query="aliens"))["total"] == 0
+    mock_media_server.search_results = [movie(1, "Alien"), movie(2, "Aliens")]
+    freezer.tick(600)
+    assert keys(await call(hass, SERVICE_LIST_MOVIES, query="aliens")) == ["2"]
+
+
+@pytest.mark.parametrize(
+    ("jump_to", "offset", "first"),
+    [
+        ("t", 4, "The Matrix"),
+        ("T", 4, "The Matrix"),
+        ("tho", 5, "Thor"),
+        ("b", 2, "Ragnarok Rising"),
+        ("s", 3, "Spider-Man"),
+        ("#", 0, "10 Cloverfield Lane"),
+        ("a", 1, "Amélie"),
+    ],
+)
+async def test_jump_to(
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    mock_media_server: FakeMediaServer,
+    jump_to: str,
+    offset: int,
+    first: str,
+) -> None:
+    """The page starts at the first title at or after the letters, A to Z."""
+    mock_media_server.search_results = TITLES
+    response = await call(
+        hass, SERVICE_LIST_MOVIES, sort="title", jump_to=jump_to, offset=6, limit=2
+    )
+    assert response["offset"] == offset
+    assert titles(response)[0] == first
+    assert response["total"] == 7
+
+
+async def test_jump_past_the_end_shows_the_last_page(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """With nothing at or after the letters, the last full page is shown."""
+    mock_media_server.search_results = TITLES
+    response = await call(hass, SERVICE_LIST_MOVIES, sort="title", jump_to="z", limit=3)
+    assert response["offset"] == 4
+    assert titles(response) == ["The Matrix", "Thor", "Thor: Ragnarok"]
+    empty = await call(hass, SERVICE_LIST_MOVIES, sort="title", jump_to="z", query="zardoz")
+    assert empty == {"total": 0, "offset": 0, "movies": []}
+
+
+async def test_jump_within_a_search(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """jump_to works on the search results."""
+    mock_media_server.search_results = TITLES
+    response = await call(hass, SERVICE_LIST_MOVIES, sort="title", query="rag", jump_to="t")
+    assert response["offset"] == 1
+    assert titles(response) == ["Thor: Ragnarok"]
+
+
+async def test_list_entries_have_a_year(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """The year tells remakes apart, and is null when unknown."""
+    mock_media_server.search_results = [
+        movie(1, "Dune", **{"Date (year)": "2021"}),
+        movie(2, "Dune", **{"Date": "30316"}),
+        movie(3, "Dune"),
+    ]
+    response = await call(hass, SERVICE_LIST_MOVIES, sort="title")
+    assert [m["year"] for m in response["movies"]] == [2021, 1982, None]
+
+
+async def test_copy_year_fills_a_gap(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """A movie takes its year from another copy when the best has none."""
+    mock_media_server.search_results = [
+        movie(1, "Thor", Dimensions="3840x2160", **{"TheMovieDB Movie ID": 10195}),
+        movie(
+            2,
+            "Thor",
+            Dimensions="1920x1080",
+            **{"TheMovieDB Movie ID": 10195, "Date (year)": "2011"},
+        ),
+    ]
+    response = await call(hass, SERVICE_LIST_MOVIES)
+    assert response["movies"] == [
+        {"key": "1", "title": "Thor", "year": 2011, "poster": response["movies"][0]["poster"]}
+    ]
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"query": ""},
+        {"query": "  "},
+        {"query": "?!"},
+        {"query": "x" * 65},
+        {"jump_to": ""},
+        {"jump_to": "abcd"},
+        {"jump_to": "t"},
+        {"jump_to": "t", "sort": "recent"},
+    ],
+)
+async def test_invalid_search(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server, data: dict
+) -> None:
+    """A search with nothing to look for, or a jump outside A to Z, is refused."""
+    with pytest.raises(vol.Invalid):
+        await call(hass, SERVICE_LIST_MOVIES, **data)

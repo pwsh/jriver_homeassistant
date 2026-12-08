@@ -418,6 +418,14 @@
           "name": "Maximum rating",
           "description": "Only return movies rated this or lower. Unrated movies are left out, and TV ratings count as the film rating they match."
         },
+        "query": {
+          "name": "Title search",
+          "description": "Only return movies whose title holds every word, anywhere in it. Case, accents and punctuation are ignored."
+        },
+        "jump_to": {
+          "name": "Jump to",
+          "description": "With sort by title, start the page at the first title at or after these letters (up to 3). # starts at the beginning."
+        },
         "offset": {
           "name": "Offset",
           "description": "The number of movies to skip."

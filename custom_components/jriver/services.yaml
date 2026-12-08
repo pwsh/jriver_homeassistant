@@ -245,6 +245,14 @@ list_movies:
             - "PG-13"
             - "R"
             - "NC-17"
+    query:
+      example: "thor rag"
+      selector:
+        text:
+    jump_to:
+      example: "T"
+      selector:
+        text:
     offset:
       default: 0
       selector:

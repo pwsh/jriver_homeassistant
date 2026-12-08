@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+import bisect
+from dataclasses import dataclass, field
 import datetime as dt
 import re
 import time
 from typing import Any
+import unicodedata
 
 from .const import MAX_DESCRIPTION_LENGTH, MOVIE_LIST_FIELDS, MOVIES_REFRESH_INTERVAL
 from .mcws import MediaServer, MediaSubType, MediaType
@@ -27,6 +29,9 @@ _RESOLUTIONS = ((3200, "2160p"), (1800, "1080p"), (1200, "720p"), (1, "SD"))
 _LAYOUTS = {1: "1.0", 2: "2.0", 6: "5.1", 7: "6.1", 8: "7.1"}
 # codecs shown by a shorter name, as JRiver names some by their profile
 _CODEC_NAMES = (("AAC", "AAC"), ("PCM", "PCM"))
+
+# anything that isn't a letter or a digit, which a search treats as a space
+_NOT_WORD = re.compile(r"[\W_]+")
 
 # film ratings from least to most restricted, for filtering by a maximum rating
 RATINGS = ("G", "PG", "PG-13", "R", "NC-17")
@@ -75,6 +80,9 @@ class Movie:
     rating: str | None = None
     poster_key: int | None = None
     copies: tuple[Copy, ...] = ()
+    year: int | None = None
+    # the title as searched: see fold
+    folded: str = field(default="", compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,6 +96,47 @@ class _File:
     rating: str | None
     has_artwork: bool
     tmdb_id: int | None
+    year: int | None = None
+
+
+def fold(text: str) -> str:
+    """Return text as a search compares it: no accents or case, punctuation as spaces."""
+    text = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
+    return " ".join(_NOT_WORD.sub(" ", text.casefold()).split())
+
+
+def query_words(query: str) -> list[str]:
+    """Split a search into the words a title must contain."""
+    return fold(query).split()
+
+
+def matches(movie: Movie, words: list[str]) -> bool:
+    """Return True if every word is somewhere in the title.
+
+    A word may also run on over the title's spaces, if it begins where one of its words
+    does. So "thor rag" finds Thor: Ragnarok, and "spiderman" finds Spider-Man, but "thor"
+    doesn't find Event Horizon.
+    """
+    title = movie.folded
+    title_words = title.split()
+    return all(
+        word in title
+        or any("".join(title_words[i:]).startswith(word) for i in range(len(title_words)))
+        for word in words
+    )
+
+
+def title_order(movie: Movie) -> tuple[str, int]:
+    """Sort key for A to Z."""
+    return (movie.title.casefold(), movie.key)
+
+
+def start_of(movies: list[Movie], prefix: str) -> int:
+    """Return where the first title at or after prefix is, in a list sorted A to Z.
+
+    Gives the list's length if every title sorts before it.
+    """
+    return bisect.bisect_left(movies, (prefix.casefold(), -1), key=title_order)
 
 
 def _as_float(value: Any) -> float:
@@ -156,14 +205,17 @@ def _combine(files: list[_File]) -> Movie:
     """Make one movie of its copies."""
     files = sorted(files, key=lambda f: f.copy.rank)
     best = files[0]
+    title = best.title or next((f.title for f in files if f.title), "")
     return Movie(
         key=best.copy.key,
-        title=best.title or next((f.title for f in files if f.title), ""),
+        title=title,
         imported=max(f.imported for f in files),
         genres=tuple(dict.fromkeys(g for f in files for g in f.genres)),
         rating=next((f.rating for f in files if f.rating), None),
         poster_key=next((f.copy.key for f in files if f.has_artwork), None),
         copies=tuple(f.copy for f in files),
+        year=best.year or next((f.year for f in files if f.year), None),
+        folded=fold(title),
     )
 
 
@@ -174,8 +226,8 @@ def has_artwork(file: dict) -> bool:
 
 def parse_year(file: dict) -> int | None:
     """Return the release year."""
-    for field in ("Date (year)", "Date"):
-        value = str(file.get(field) or "")
+    for name in ("Date (year)", "Date"):
+        value = str(file.get(name) or "")
         if match := _YEAR.search(value):
             return int(match.group())
         if days := _as_float(value):
@@ -231,6 +283,7 @@ class MovieLibrary:
                         rating=parse_rating(file),
                         has_artwork=has_artwork(file),
                         tmdb_id=parse_tmdb_id(file),
+                        year=parse_year(file),
                     )
                     group = ("tmdb", listed.tmdb_id) if listed.tmdb_id else listed.copy.key
                     groups.setdefault(group, []).append(listed)
@@ -240,14 +293,20 @@ class MovieLibrary:
             return self._movies
 
     async def list_movies(
-        self, sort: str, genre: str | None = None, max_rating: str | None = None
+        self,
+        sort: str,
+        genre: str | None = None,
+        max_rating: str | None = None,
+        query: str | None = None,
     ) -> list[Movie]:
         """Return the movies in a stable order, optionally of one genre or up to a rating.
 
         Unrated movies are left out whenever there's a maximum rating, as their content is
-        unknown.
+        unknown. A query keeps only the titles holding each of its words (see matches).
         """
         movies = await self._get()
+        if query and (words := query_words(query)):
+            movies = [m for m in movies if matches(m, words)]
         if max_rating:
             limit = RATINGS.index(max_rating)
             movies = [
@@ -259,7 +318,7 @@ class MovieLibrary:
             wanted = genre.casefold()
             movies = [m for m in movies if wanted in (g.casefold() for g in m.genres)]
         if sort == SORT_TITLE:
-            return sorted(movies, key=lambda m: (m.title.casefold(), m.key))
+            return sorted(movies, key=title_order)
         return sorted(movies, key=lambda m: (m.imported, m.key), reverse=True)
 
     async def find(self, key: int) -> Movie | None:

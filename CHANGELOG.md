@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Add `query` (title search) and `jump_to` (start an A to Z page at some letters) to
+  `jriver.list_movies`, and a `year` to each movie it lists.
+
 ## 2.4.0
 
 - Add `audio` to each copy in `jriver.get_movie`'s `versions`, such as `Atmos` or `DTS-HD MA 5.1`.

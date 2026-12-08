@@ -325,6 +325,10 @@
           "description": "Only return movies in this genre.",
           "name": "Genre"
         },
+        "jump_to": {
+          "description": "With sort by title, start the page at the first title at or after these letters (up to 3). # starts at the beginning.",
+          "name": "Jump to"
+        },
         "limit": {
           "description": "The maximum number of movies to return.",
           "name": "Limit"
@@ -344,6 +348,10 @@
         "poster_width": {
           "description": "The width of the box each poster must fit in, in pixels.",
           "name": "Poster width"
+        },
+        "query": {
+          "description": "Only return movies whose title holds every word, anywhere in it. Case, accents and punctuation are ignored.",
+          "name": "Title search"
         },
         "sort": {
           "description": "Newest import first (recent) or A to Z (title).",

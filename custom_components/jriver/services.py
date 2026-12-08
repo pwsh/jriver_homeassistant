@@ -33,6 +33,7 @@ from .const import (
     ATTR_DELTA,
     ATTR_FIELDS,
     ATTR_GENRE,
+    ATTR_JUMP_TO,
     ATTR_KEY,
     ATTR_LIMIT,
     ATTR_MAX_RATING,
@@ -52,9 +53,12 @@ from .const import (
     ATTR_TRACKS,
     ATTR_ZONE_NAME,
     DOMAIN,
+    JUMP_TO_START,
+    MAX_JUMP_LENGTH,
     MAX_MOVIES_PER_PAGE,
     MAX_PLAYLIST_ENTRIES,
     MAX_POSTER_SIZE,
+    MAX_QUERY_LENGTH,
     MIN_POSTER_SIZE,
     MOVIE_DETAIL_FIELDS,
     PLAYLIST_FIELDS,
@@ -82,6 +86,8 @@ from .movies import (
     parse_rating,
     parse_runtime,
     parse_year,
+    query_words,
+    start_of,
 )
 from .posters import async_backdrop_url, async_poster_url
 
@@ -145,19 +151,41 @@ SEARCH_SCHEMA = vol.Schema(
     }
 )
 POSTER_SIZE = vol.All(vol.Coerce(int), vol.Range(min=MIN_POSTER_SIZE, max=MAX_POSTER_SIZE))
-LIST_MOVIES_SCHEMA = vol.Schema(
-    {
-        vol.Required(ATTR_ENTITY_ID): cv.entity_id,
-        vol.Optional(ATTR_SORT, default=SORT_RECENT): vol.In([SORT_RECENT, SORT_TITLE]),
-        vol.Optional(ATTR_GENRE): cv.string,
-        vol.Optional(ATTR_MAX_RATING): vol.In(RATINGS),
-        vol.Optional(ATTR_OFFSET, default=0): vol.All(vol.Coerce(int), vol.Range(min=0)),
-        vol.Optional(ATTR_LIMIT, default=9): vol.All(
-            vol.Coerce(int), vol.Range(min=1, max=MAX_MOVIES_PER_PAGE)
-        ),
-        vol.Optional(ATTR_POSTER_WIDTH, default=136): POSTER_SIZE,
-        vol.Optional(ATTR_POSTER_HEIGHT, default=204): POSTER_SIZE,
-    }
+
+
+def _title_query(value: object) -> str:
+    """Accept a search holding at least one letter or digit."""
+    text = vol.All(cv.string, vol.Length(min=1, max=MAX_QUERY_LENGTH))(value)
+    if not query_words(text):
+        raise vol.Invalid("query needs at least one letter or digit")
+    return text
+
+
+def _jump_by_title(data: dict) -> dict:
+    """Only an A to Z list has a place for each letter."""
+    if ATTR_JUMP_TO in data and data[ATTR_SORT] != SORT_TITLE:
+        raise vol.Invalid("jump_to needs sort: title", path=[ATTR_JUMP_TO])
+    return data
+
+
+LIST_MOVIES_SCHEMA = vol.All(
+    vol.Schema(
+        {
+            vol.Required(ATTR_ENTITY_ID): cv.entity_id,
+            vol.Optional(ATTR_SORT, default=SORT_RECENT): vol.In([SORT_RECENT, SORT_TITLE]),
+            vol.Optional(ATTR_GENRE): cv.string,
+            vol.Optional(ATTR_MAX_RATING): vol.In(RATINGS),
+            vol.Optional(ATTR_QUERY): _title_query,
+            vol.Optional(ATTR_JUMP_TO): vol.All(cv.string, vol.Length(min=1, max=MAX_JUMP_LENGTH)),
+            vol.Optional(ATTR_OFFSET, default=0): vol.All(vol.Coerce(int), vol.Range(min=0)),
+            vol.Optional(ATTR_LIMIT, default=9): vol.All(
+                vol.Coerce(int), vol.Range(min=1, max=MAX_MOVIES_PER_PAGE)
+            ),
+            vol.Optional(ATTR_POSTER_WIDTH, default=136): POSTER_SIZE,
+            vol.Optional(ATTR_POSTER_HEIGHT, default=204): POSTER_SIZE,
+        }
+    ),
+    _jump_by_title,
 )
 GET_MOVIE_SCHEMA = vol.Schema(
     {
@@ -324,9 +352,18 @@ async def _async_list_movies(call: ServiceCall) -> ServiceResponse:
     entry = _reachable_entry(call)
     with _client_errors(SERVICE_LIST_MOVIES):
         movies = await entry.runtime_data.movies.list_movies(
-            call.data[ATTR_SORT], call.data.get(ATTR_GENRE), call.data.get(ATTR_MAX_RATING)
+            call.data[ATTR_SORT],
+            call.data.get(ATTR_GENRE),
+            call.data.get(ATTR_MAX_RATING),
+            call.data.get(ATTR_QUERY),
         )
+    limit = call.data[ATTR_LIMIT]
     offset = call.data[ATTR_OFFSET]
+    if (jump := call.data.get(ATTR_JUMP_TO)) is not None:
+        offset = 0 if jump == JUMP_TO_START else start_of(movies, jump)
+        # past the last title, show the last full page rather than nothing
+        if offset >= len(movies):
+            offset = max(0, len(movies) - limit)
     size = (call.data[ATTR_POSTER_WIDTH], call.data[ATTR_POSTER_HEIGHT])
     return {
         "total": len(movies),
@@ -335,11 +372,12 @@ async def _async_list_movies(call: ServiceCall) -> ServiceResponse:
             {
                 "key": str(movie.key),
                 "title": movie.title,
+                "year": movie.year,
                 "poster": async_poster_url(call.hass, entry.entry_id, movie.poster_key, *size)
                 if movie.poster_key is not None
                 else None,
             }
-            for movie in movies[offset : offset + call.data[ATTR_LIMIT]]
+            for movie in movies[offset : offset + limit]
         ],
     }
 

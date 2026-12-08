@@ -418,6 +418,14 @@
           "name": "Classificação máxima",
           "description": "Devolver apenas filmes com esta classificação ou inferior. Os filmes sem classificação são excluídos e as classificações de TV contam como a classificação de cinema equivalente."
         },
+        "query": {
+          "name": "Pesquisa no título",
+          "description": "Devolver apenas filmes cujo título contém todas as palavras, em qualquer posição. Maiúsculas, acentos e pontuação são ignorados."
+        },
+        "jump_to": {
+          "name": "Saltar para",
+          "description": "Com ordenação por título, começar a página no primeiro título igual ou posterior a estas letras (até 3). # começa no início."
+        },
         "offset": {
           "name": "Deslocamento",
           "description": "O número de filmes a ignorar."

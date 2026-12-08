@@ -289,6 +289,8 @@ Returns one page of the movies in the library, for building a movie browser.
 | `sort` | no | `recent` | `recent` (newest import first) or `title` |
 | `genre` | no | | A name returned by `jriver.list_genres` |
 | `max_rating` | no | | `G`, `PG`, `PG-13`, `R` or `NC-17`. Only movies rated this or lower |
+| `query` | no | | Title search, 1 to 64 characters. See below |
+| `jump_to` | no | | With `sort: title` only. 1 to 3 characters, or `#`. See below |
 | `offset` | no | 0 | Movies to skip |
 | `limit` | no | 9 | 1 to 24 |
 | `poster_width`, `poster_height` | no | 136, 204 | 32 to 800; the box each poster must fit in |
@@ -299,10 +301,23 @@ offset: 0
 movies:
   - key: "18234"
     title: The Long Orbit
+    year: 2019                       # null if unknown
     poster: /api/jriver/poster/...   # null if there is no artwork
 ```
 
 `total` counts every match, not just this page.
+
+**`query`** keeps the movies whose title holds every word of it, anywhere in the title and in
+any order. Case, accents and punctuation are ignored, and a word can also run on over the title's
+spaces if it begins where a title word begins. So `thor rag` finds *Thor: Ragnarok*, `amelie` finds *Amélie*, `atrix` finds *The
+Matrix*, and `spiderman` finds *Spider-Man*. It combines with `genre` and `max_rating`, and pages
+like any other list. A query with no letters or digits is refused.
+
+**`jump_to`** starts the page at the first title that sorts at or after the letters, ignoring
+case, and the response's `offset` says where that is, so the next page is `offset` plus `limit`.
+It wins over `offset`. `#` starts at the beginning, where titles beginning with a digit sort.
+Past the last title, the last full page is returned. Titles sort as written, so *The Matrix* is
+under T.
 
 With `max_rating`, unrated movies are left out, including `NR`, because their content is
 unknown. US TV ratings count as the film rating they match: `TV-Y`, `TV-Y7` and `TV-G` as `G`,
