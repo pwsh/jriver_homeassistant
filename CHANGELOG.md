@@ -4,6 +4,7 @@
 
 - Add `query` (title search) and `jump_to` (start an A to Z page at some letters) to
   `jriver.list_movies`, and a `year` to each movie it lists.
+- Sort `jriver.list_movies` A to Z ignoring a leading "The", so *The Matrix* is under M.
 
 ## 2.4.0
 

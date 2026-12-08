@@ -408,7 +408,7 @@
         },
         "sort": {
           "name": "Ordenação",
-          "description": "Importados mais recentemente primeiro (recent) ou de A a Z (title)."
+          "description": "Importados mais recentemente primeiro (recent) ou de A a Z, ignorando um \"The\" inicial (title)."
         },
         "genre": {
           "name": "Género",

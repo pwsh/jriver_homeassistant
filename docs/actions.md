@@ -286,7 +286,7 @@ Returns one page of the movies in the library, for building a movie browser.
 | Field | Required | Default | Notes |
 | --- | --- | --- | --- |
 | `entity_id` | yes | | A single JRiver media player; only the server it belongs to matters |
-| `sort` | no | `recent` | `recent` (newest import first) or `title` |
+| `sort` | no | `recent` | `recent` (newest import first) or `title` (A to Z, ignoring a leading "The") |
 | `genre` | no | | A name returned by `jriver.list_genres` |
 | `max_rating` | no | | `G`, `PG`, `PG-13`, `R` or `NC-17`. Only movies rated this or lower |
 | `query` | no | | Title search, 1 to 64 characters. See below |
@@ -316,8 +316,10 @@ like any other list. A query with no letters or digits is refused.
 **`jump_to`** starts the page at the first title that sorts at or after the letters, ignoring
 case, and the response's `offset` says where that is, so the next page is `offset` plus `limit`.
 It wins over `offset`. `#` starts at the beginning, where titles beginning with a digit sort.
-Past the last title, the last full page is returned. Titles sort as written, so *The Matrix* is
-under T.
+Past the last title, the last full page is returned.
+
+A to Z ignores case and a leading "The", so *The Matrix* is under M, next to *Matrix* titles
+without one. The title itself is returned as written.
 
 With `max_rating`, unrated movies are left out, including `NR`, because their content is
 unknown. US TV ratings count as the film rating they match: `TV-Y`, `TV-Y7` and `TV-G` as `G`,

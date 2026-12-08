@@ -87,6 +87,31 @@ async def test_list_movies_by_title(
     assert keys(await call(hass, SERVICE_LIST_MOVIES, sort="title")) == ["2", "1", "3"]
 
 
+async def test_title_order_ignores_a_leading_the(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """The Matrix files under M, but Theory and Them! stay under T, and The alone is T."""
+    mock_media_server.search_results = [
+        movie(1, "Theory"),
+        movie(2, "The Matrix"),
+        movie(3, "Them!"),
+        movie(4, "The"),
+        movie(5, "Lord of War"),
+        movie(6, "THE  Lost World"),
+    ]
+    response = await call(hass, SERVICE_LIST_MOVIES, sort="title")
+    assert titles(response) == [
+        "Lord of War",
+        "THE  Lost World",
+        "The Matrix",
+        "The",
+        "Them!",
+        "Theory",
+    ]
+    jumped = await call(hass, SERVICE_LIST_MOVIES, sort="title", jump_to="m")
+    assert titles(jumped)[0] == "The Matrix"
+
+
 async def test_list_movies_excludes_everything_else(
     hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server: FakeMediaServer
 ) -> None:
@@ -911,11 +936,12 @@ async def test_query_finds_new_movies(
 @pytest.mark.parametrize(
     ("jump_to", "offset", "first"),
     [
-        ("t", 4, "The Matrix"),
-        ("T", 4, "The Matrix"),
+        ("t", 5, "Thor"),
+        ("T", 5, "Thor"),
         ("tho", 5, "Thor"),
-        ("b", 2, "Ragnarok Rising"),
-        ("s", 3, "Spider-Man"),
+        ("m", 2, "The Matrix"),
+        ("b", 2, "The Matrix"),
+        ("s", 4, "Spider-Man"),
         ("#", 0, "10 Cloverfield Lane"),
         ("a", 1, "Amélie"),
     ],
@@ -945,7 +971,7 @@ async def test_jump_past_the_end_shows_the_last_page(
     mock_media_server.search_results = TITLES
     response = await call(hass, SERVICE_LIST_MOVIES, sort="title", jump_to="z", limit=3)
     assert response["offset"] == 4
-    assert titles(response) == ["The Matrix", "Thor", "Thor: Ragnarok"]
+    assert titles(response) == ["Spider-Man", "Thor", "Thor: Ragnarok"]
     empty = await call(hass, SERVICE_LIST_MOVIES, sort="title", jump_to="z", query="zardoz")
     assert empty == {"total": 0, "offset": 0, "movies": []}
 

@@ -33,6 +33,9 @@ _CODEC_NAMES = (("AAC", "AAC"), ("PCM", "PCM"))
 # anything that isn't a letter or a digit, which a search treats as a space
 _NOT_WORD = re.compile(r"[\W_]+")
 
+# a leading article that A to Z ignores, so The Matrix files under M
+_LEADING_THE = re.compile(r"the\s+\S")
+
 # film ratings from least to most restricted, for filtering by a maximum rating
 RATINGS = ("G", "PG", "PG-13", "R", "NC-17")
 # US TV ratings, as Plex gives some movies, at the film rating they match
@@ -83,6 +86,8 @@ class Movie:
     year: int | None = None
     # the title as searched: see fold
     folded: str = field(default="", compare=False)
+    # the title as sorted A to Z: see sort_title
+    sort_key: str = field(default="", compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,9 +131,15 @@ def matches(movie: Movie, words: list[str]) -> bool:
     )
 
 
+def sort_title(title: str) -> str:
+    """Return the title as sorted A to Z: ignoring case, and a leading "The"."""
+    title = title.casefold()
+    return title[3:].lstrip() if _LEADING_THE.match(title) else title
+
+
 def title_order(movie: Movie) -> tuple[str, int]:
     """Sort key for A to Z."""
-    return (movie.title.casefold(), movie.key)
+    return (movie.sort_key, movie.key)
 
 
 def start_of(movies: list[Movie], prefix: str) -> int:
@@ -216,6 +227,7 @@ def _combine(files: list[_File]) -> Movie:
         copies=tuple(f.copy for f in files),
         year=best.year or next((f.year for f in files if f.year), None),
         folded=fold(title),
+        sort_key=sort_title(title),
     )
 
 
