@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.6.1
 
 - Add `formats` to `jriver.list_movies`, `jriver.get_movie` (the movie and each version),
   `jriver.list_timelines`, `jriver.list_timeline` and the playing now sensor: `resolution`, `hdr`,

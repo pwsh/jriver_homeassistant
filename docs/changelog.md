@@ -10,7 +10,7 @@ nav_order: 12
 > [repository](https://github.com/pwsh/jriver_homeassistant/blob/main/CHANGELOG.md) is
 > canonical; if the two disagree, believe the repository.
 
-## Unreleased
+## 2.6.1
 
 - Add `formats` to `jriver.list_movies`, `jriver.get_movie` (the movie and each version),
   `jriver.list_timelines`, `jriver.list_timeline` and the playing now sensor: `resolution`, `hdr`,
