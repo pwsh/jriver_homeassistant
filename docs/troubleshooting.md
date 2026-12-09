@@ -93,13 +93,16 @@ track count and a bounded `next_up` attribute. See [Upgrading]({{ site.baseurl }
 **Settings > Devices & Services > JRiver Media Center > ⋮ > Download diagnostics** produces a
 JSON file containing:
 
-- the config entry's data and options, with the password, user name, access key and MAC
-  addresses redacted;
+- the config entry's data and options, with the password, user name, access key, MAC
+  addresses and Trakt client ID redacted;
 - the server's name, version, platform, library version and whether it supports browse rules
   and audio path direct;
 - the coordinator's current update interval, last update success flag and zone allowlist;
 - the zone list, active zone id, UI mode, per-zone playback info, audio paths, playlist
-  lengths, repeat and shuffle state, and the names of the resolved browse paths.
+  lengths, repeat and shuffle state, and the names of the resolved browse paths;
+- each timeline, by id: its name, its Trakt list as `user/list-name`, when it was last fetched,
+  how many movies the list held, how many Media Center has, the ones it hasn't, and the
+  playlist's Media Center ID.
 
 It is the fastest way to see what the integration actually thinks the server looks like.
 

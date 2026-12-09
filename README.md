@@ -119,6 +119,7 @@ automatically.
 | Browse paths | discovered | Only asked for on Media Center < 32.0.6. |
 | MAC addresses / wake on LAN | off | Used by `jriver.wake`. |
 | Extra fields | none | Additional library fields to expose as attributes. |
+| Trakt client ID / timelines | none / suggested lists | One line per timeline, `Name = user/list-name` or a Trakt list link. Each becomes a playlist under `Timelines` in Media Center. See [options](docs/options.md#step-6-timelines). |
 
 The **Reconfigure** button moves an existing entry to a new host, port or name without losing its
 history; it refuses to point the entry at a different server.
@@ -134,6 +135,7 @@ history; it refuses to point the entry at a different server.
 | Active zone | `sensor` (enum) | Name of the active zone | `id` |
 | UI mode | `sensor` (enum, diagnostic) | `standard`, `theater`, `no_ui`, … | `id` |
 | Version | `sensor` (diagnostic, disabled by default) | Media Center version | `platform`, `library_version`, `product_version` |
+| Timeline movies missing (only with timelines) | `sensor` (`movies`, diagnostic) | Number of timeline movies Media Center hasn't | `timelines`: per timeline `{matched, missing, synced}` |
 
 ### Per zone
 

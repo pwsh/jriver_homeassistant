@@ -35,6 +35,7 @@ move from the upstream 0.4.x release.
 | Sources | In single device mode `select_source` switches the active zone. |
 | DSP presets | Preset names listed in the options become sound modes for `media_player.select_sound_mode`. |
 | Wake on LAN | `jriver.wake` sends a magic packet to the MAC addresses recorded for the server. |
+| Timelines | Public Trakt lists in story order become Media Center playlists of the movies you have. Actions say what's watched and what's next, and mark movies watched. See [Options]({{ site.baseurl }}/options/#step-6-timelines) and [Actions]({{ site.baseurl }}/actions/#timelines). |
 | Actions | Searches, playlists, relative seek and volume, MCC commands, sleep timers, and response actions for playlists, searches and movies. See [Actions]({{ site.baseurl }}/actions/). |
 
 ## Requirements
