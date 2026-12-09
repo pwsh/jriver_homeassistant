@@ -37,6 +37,63 @@ _LAYOUTS = {1: "1.0", 2: "2.0", 6: "5.1", 7: "6.1", 8: "7.1"}
 # codecs shown by a shorter name, as JRiver names some by their profile
 _CODEC_NAMES = (("AAC", "AAC"), ("PCM", "PCM"))
 
+# what HDR Format holds, lower case, for each kind; any other text is HDR10
+_HDR_FORMATS = (
+    ("dolby_vision", re.compile(r"dolby")),
+    ("hdr10_plus", re.compile(r"hdr10\+|hdr10 plus")),
+)
+# what the first Audio Codec entry holds, lower case, for each kind, first match wins;
+# any other text is "other". JRiver writes Dolby Digital Plus as E-AC3.
+_AUDIO_CODECS = (
+    ("atmos", re.compile(r"atmos")),
+    ("dtsx", re.compile(r"dts:x|dts-x")),
+    ("truehd", re.compile(r"truehd")),
+    ("dts_hd_ma", re.compile(r"dts-hd ma|dts-hd master")),
+    ("dts", re.compile(r"^dts")),
+    # DD+ followed by more letters is Dolby Digital with an upmixer
+    ("dd_plus", re.compile(r"e-ac-3|e-ac3|eac3|dd\+(?=\s|$)")),
+    ("dd", re.compile(r"ac-3|ac3")),
+    ("pcm", re.compile(r"^(?:pcm|lpcm|flac)")),
+)
+# a name holding either marks a 3D copy, as in "Star Wars: Episode I (3D)"
+_3D_NAME = re.compile(r"\(3d\)|\[3d\]", re.IGNORECASE)
+# the last part of a path, whichever way its slashes lean
+_FILE_NAME = re.compile(r"[^\\/]*$")
+
+
+def _words(*words: str) -> re.Pattern[str]:
+    """Match any of the words standing alone, ignoring case.
+
+    A space in a word also matches a dot, a dash or an underscore, as file names use them.
+    """
+    spelled = "|".join(re.escape(w).replace(r"\ ", r"[\s._-]") for w in words)
+    return re.compile(rf"(?<![a-z0-9])(?:{spelled})(?![a-z0-9])", re.IGNORECASE)
+
+
+# the words in a file's own name, for each value, first match wins
+_FILE_RESOLUTIONS = (
+    ("2160p", _words("2160p", "4K", "UHD")),
+    ("1080p", _words("1080p", "1080i")),
+    ("720p", _words("720p")),
+    ("SD", _words("480p", "576p", "DVD")),
+)
+_FILE_HDR = (
+    ("dolby_vision", _words("DV", "DoVi", "Dolby Vision")),
+    ("hdr10_plus", _words("HDR10+", "HDR10Plus", "HDR10P")),
+    ("hdr10", _words("HDR10", "HDR")),
+)
+_FILE_AUDIO = (
+    ("atmos", _words("Atmos")),
+    ("dtsx", _words("DTS:X", "DTS-X", "DTSX")),
+    ("truehd", _words("TrueHD")),
+    ("dts_hd_ma", _words("DTS-HD MA", "DTS-HD.MA", "DTS-MA")),
+    ("dts", _words("DTS")),
+    ("dd_plus", _words("DD+", "DDP", "E-AC-3", "E-AC3", "EAC3")),
+    ("dd", _words("DD", "AC3", "AC-3")),
+    ("pcm", _words("PCM", "LPCM", "FLAC")),
+)
+_FILE_3D = _words("3D", "SBS", "HSBS", "MVC")
+
 # anything that isn't a letter or a digit, which a search treats as a space
 _NOT_WORD = re.compile(r"[\W_]+")
 
@@ -59,6 +116,35 @@ _TV_RATINGS = {
 
 
 @dataclass(frozen=True, slots=True)
+class Formats:
+    """What a copy's picture and sound are, each None if unknown."""
+
+    # 2160p, 1080p, 720p or SD
+    resolution: str | None = None
+    # dolby_vision, hdr10_plus, hdr10 or sdr
+    hdr: str | None = None
+    # atmos, dtsx, truehd, dts_hd_ma, dts, dd_plus, dd, pcm or other
+    audio: str | None = None
+    is_3d: bool = False
+
+    def as_dict(self) -> dict:
+        """Return the formats as an action's reply gives them."""
+        return {
+            "resolution": self.resolution,
+            "hdr": self.hdr,
+            "audio": self.audio,
+            "3d": self.is_3d,
+        }
+
+
+def _resolution_name(width: int | None) -> str | None:
+    """Name a picture's resolution by its width, or None if the width is unknown."""
+    if not width:
+        return None
+    return next(name for least, name in _RESOLUTIONS if width >= least)
+
+
+@dataclass(frozen=True, slots=True)
 class Copy:
     """One file holding a movie."""
 
@@ -73,19 +159,23 @@ class Copy:
     last_played_raw: str = ""
     bookmark_s: float = 0.0
     duration_s: float = 0.0
+    formats: Formats = Formats()
 
     @property
     def label(self) -> str | None:
-        """Describe the copy, such as 2160p HDR, or None if its size is unknown."""
-        if not self.width:
-            return None
-        name = next(name for width, name in _RESOLUTIONS if self.width >= width)
-        return f"{name} HDR" if self.hdr else name
+        """Describe the copy, such as 2160p HDR or 3D, or None if its size is unknown."""
+        if self.formats.is_3d:
+            return "3D"
+        name = _resolution_name(self.width)
+        return f"{name} HDR" if name and self.hdr else name
 
     @property
-    def rank(self) -> tuple[int, bool, int]:
-        """Sort key putting the best copy first: widest, then HDR, then the lowest key."""
-        return (-(self.width or 0), not self.hdr, self.key)
+    def rank(self) -> tuple[bool, int, bool, int]:
+        """Sort key putting the best copy first.
+
+        That is any copy but a 3D one, then the widest, then HDR, then the lowest key.
+        """
+        return (self.formats.is_3d, -(self.width or 0), not self.hdr, self.key)
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,6 +195,11 @@ class Movie:
     folded: str = field(default="", compare=False)
     # the title as sorted A to Z: see sort_title
     sort_key: str = field(default="", compare=False)
+
+    @property
+    def formats(self) -> Formats:
+        """Return the best copy's formats."""
+        return self.copies[0].formats if self.copies else Formats()
 
 
 @dataclass(frozen=True, slots=True)
@@ -205,13 +300,65 @@ def rating_level(rating: str | None) -> int | None:
     return RATINGS.index(rating) if rating in RATINGS else None
 
 
+def _first_codec(file: dict) -> str:
+    """Return the main soundtrack's codec: the first entry in Audio Codec, or ""."""
+    return str(file.get("Audio Codec") or "").split(";")[0].strip()
+
+
+def _width(file: dict) -> int | None:
+    """Return the picture's width from Dimensions, or None if unknown."""
+    match = _DIMENSIONS.search(str(file.get("Dimensions") or ""))
+    return int(match.group(1)) if match else None
+
+
+def _file_name(file: dict) -> str:
+    """Return the file's own name, the last part of its path."""
+    return _FILE_NAME.search(str(file.get("Filename") or "")).group()
+
+
+def _first_match(rules: tuple[tuple[str, re.Pattern[str]], ...], text: str) -> str | None:
+    """Return the value of the first rule whose pattern is found in the text, or None."""
+    return next((value for value, pattern in rules if pattern.search(text)), None)
+
+
+def is_3d(file: dict) -> bool:
+    """Return True for a 3D copy: its name is marked (3D) or [3D], or its file name says so."""
+    return bool(_3D_NAME.search(str(file.get("Name") or ""))) or bool(
+        _FILE_3D.search(_file_name(file))
+    )
+
+
+def parse_formats(file: dict) -> Formats:
+    """Return a copy's resolution, HDR, main soundtrack and whether it's 3D.
+
+    JRiver's own fields come first, then the words in the file's own name. SDR is decided
+    last: no HDR in either, and a known resolution.
+    """
+    name = _file_name(file)
+    resolution = _resolution_name(_width(file)) or _first_match(_FILE_RESOLUTIONS, name)
+
+    hdr_text = str(file.get("HDR Format") or "").strip().lower()
+    if hdr_text:
+        hdr = _first_match(_HDR_FORMATS, hdr_text) or "hdr10"
+    else:
+        hdr = _first_match(_FILE_HDR, name) or ("sdr" if resolution else None)
+
+    codec = _first_codec(file).lower()
+    if codec:
+        audio = _first_match(_AUDIO_CODECS, codec) or "other"
+    else:
+        audio = _first_match(_FILE_AUDIO, name)
+
+    return Formats(resolution=resolution, hdr=hdr, audio=audio, is_3d=is_3d(file))
+
+
 def parse_audio(file: dict) -> str | None:
     """Describe the main soundtrack, such as Atmos or DTS-HD MA 5.1, or None if unknown.
 
     That is the first entry in Audio Codec, with Channels as its layout. Atmos and DTS:X
     carry their own layout, so only their names are given.
     """
-    codec = str(file.get("Audio Codec") or "").split(";")[0].strip()
+    codec = _first_codec(file)
     if not codec:
         return None
     if "atmos" in codec.lower():
@@ -241,12 +388,11 @@ def parse_play_state(file: dict) -> tuple[int, float, float, float]:
 
 def parse_copy(file: dict) -> Copy:
     """Return what distinguishes this copy of a movie from others, and its play state."""
-    match = _DIMENSIONS.search(str(file.get("Dimensions") or ""))
     plays, last_played, bookmark_s, duration_s = parse_play_state(file)
     last_played_raw = file.get("Last Played")
     return Copy(
         key=int(file["Key"]),
-        width=int(match.group(1)) if match else None,
+        width=_width(file),
         hdr=bool(str(file.get("HDR Format") or "").strip()),
         audio=parse_audio(file),
         plays=plays,
@@ -254,6 +400,7 @@ def parse_copy(file: dict) -> Copy:
         last_played_raw="" if last_played_raw is None else str(last_played_raw),
         bookmark_s=bookmark_s,
         duration_s=duration_s,
+        formats=parse_formats(file),
     )
 
 
@@ -431,6 +578,13 @@ class MovieLibrary:
     async def find(self, key: int) -> Movie | None:
         """Return the movie a file holds, or None if it isn't a listed movie."""
         await self._get()
+        return self._by_key.get(key)
+
+    def peek(self, key: int) -> Movie | None:
+        """Return the movie a file holds from the list already loaded, never loading it.
+
+        None if it isn't a listed movie, or nothing is loaded yet.
+        """
         return self._by_key.get(key)
 
     async def by_tmdb(self, tmdb_id: int) -> Movie | None:

@@ -756,6 +756,7 @@ async def test_list_timelines_counts_and_names_the_next(
         "year": THIRD_YEAR,
         "poster": marvel["next"]["poster"],
         "resume_seconds": None,
+        "formats": {"resolution": None, "hdr": None, "audio": None, "3d": False},
     }
     assert "/96x144" in marvel["next"]["poster"]
     assert (star_wars["watched"], star_wars["last_watched"]) == (0, None)
@@ -976,6 +977,24 @@ async def test_list_timeline_says_where_next_is(
     set_play_state(two_timelines, mock_media_server, KEY_THIRD, at=local(2026, 10, 4, 20, 0))
     response = await call(hass, SERVICE_LIST_TIMELINE, id="marvel")
     assert response["next_index"] is None
+
+
+async def test_list_timeline_and_list_timelines_carry_formats(
+    hass: HomeAssistant, two_timelines: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """Each timeline item, and each timeline's next movie, has its best copy's formats."""
+    third = next(f for f in mock_media_server.search_results if f["Key"] == KEY_THIRD)
+    third.update({"Dimensions": "3840 x 1600", "HDR Format": "HDR10", "Audio Codec": "E-AC3"})
+    two_timelines.runtime_data.movies.invalidate()
+    unknown = {"resolution": None, "hdr": None, "audio": None, "3d": False}
+    formats = {"resolution": "2160p", "hdr": "hdr10", "audio": "dd_plus", "3d": False}
+
+    response = await call(hass, SERVICE_LIST_TIMELINE, id="marvel")
+    assert [i["formats"] for i in response["items"]] == [unknown, formats]
+
+    timelines = by_id(await call(hass, SERVICE_LIST_TIMELINES))
+    assert timelines["marvel"]["next"]["formats"] == formats
+    assert timelines["star_wars"]["next"]["formats"] == unknown
 
 
 async def test_list_timeline_with_an_unknown_id(

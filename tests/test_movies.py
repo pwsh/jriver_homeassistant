@@ -22,9 +22,12 @@ from custom_components.jriver.mcws import CannotConnectError
 from custom_components.jriver.movies import (
     Movie,
     MovieLibrary,
+    is_3d,
     is_watched,
     last_watched,
     parse_audio,
+    parse_copy,
+    parse_formats,
     parse_play_state,
     resume_seconds,
 )
@@ -261,6 +264,11 @@ async def test_max_rating_with_genre(
     assert keys(response) == ["1"]
 
 
+def formats(resolution: str | None = None, hdr: str | None = None) -> dict:
+    """The formats of a copy with no soundtrack known, as a reply gives them."""
+    return {"resolution": resolution, "hdr": hdr, "audio": None, "3d": False}
+
+
 def tmdb(number: int, dimensions: str = "", hdr: str = "") -> dict:
     """The fields that identify a copy of a movie."""
     return {"TheMovieDB Movie ID": number, "Dimensions": dimensions, "HDR Format": hdr}
@@ -315,12 +323,17 @@ async def test_get_movie_lists_its_versions(
     mock_media_server.search_results = files
     mock_media_server.files = {str(f["Key"]): f for f in files}
     versions = [
-        {"key": "2", "label": "2160p HDR", "audio": None},
-        {"key": "3", "label": "2160p", "audio": None},
-        {"key": "1", "label": "1080p", "audio": None},
-        {"key": "5", "label": "720p", "audio": None},
-        {"key": "4", "label": "SD", "audio": None},
-        {"key": "6", "label": None, "audio": None},
+        {
+            "key": "2",
+            "label": "2160p HDR",
+            "audio": None,
+            "formats": formats("2160p", "dolby_vision"),
+        },
+        {"key": "3", "label": "2160p", "audio": None, "formats": formats("2160p", "sdr")},
+        {"key": "1", "label": "1080p", "audio": None, "formats": formats("1080p", "sdr")},
+        {"key": "5", "label": "720p", "audio": None, "formats": formats("720p", "sdr")},
+        {"key": "4", "label": "SD", "audio": None, "formats": formats("SD", "sdr")},
+        {"key": "6", "label": None, "audio": None, "formats": formats()},
     ]
     for key in ("1", "2"):
         response = await call(hass, SERVICE_GET_MOVIE, key=key)
@@ -338,10 +351,10 @@ async def test_get_movie_with_one_copy(
     mock_media_server.files["1"] = movie(1, "A", **tmdb(100, "1920 x 1080"))
     mock_media_server.files["7"] = {"Key": 7, "Name": "Song", "Media Type": "Audio"}
     assert (await call(hass, SERVICE_GET_MOVIE, key="1"))["versions"] == [
-        {"key": "1", "label": "1080p", "audio": None}
+        {"key": "1", "label": "1080p", "audio": None, "formats": formats("1080p", "sdr")}
     ]
     assert (await call(hass, SERVICE_GET_MOVIE, key="7"))["versions"] == [
-        {"key": "7", "label": None, "audio": None}
+        {"key": "7", "label": None, "audio": None, "formats": formats()}
     ]
 
 
@@ -397,7 +410,8 @@ async def test_get_movie(
         "genres": ["Science fiction"],
         "rating": "PG-13",
         "backdrop": None,
-        "versions": [{"key": "18234", "label": None, "audio": None}],
+        "formats": formats(),
+        "versions": [{"key": "18234", "label": None, "audio": None, "formats": formats()}],
         "watched": False,
         "resume_seconds": None,
     }
@@ -418,7 +432,8 @@ async def test_get_movie_with_nothing_known(
         "description": "",
         "poster": None,
         "backdrop": None,
-        "versions": [{"key": "7", "label": None, "audio": None}],
+        "formats": formats(),
+        "versions": [{"key": "7", "label": None, "audio": None, "formats": formats()}],
         "watched": False,
         "resume_seconds": None,
     }
@@ -875,8 +890,18 @@ async def test_get_movie_versions_name_their_audio(
     mock_media_server.search_results = files
     mock_media_server.files = {str(f["Key"]): f for f in files}
     assert (await call(hass, SERVICE_GET_MOVIE, key="477746"))["versions"] == [
-        {"key": "609", "label": "2160p HDR", "audio": "Atmos"},
-        {"key": "477746", "label": "1080p", "audio": "DTS 5.1"},
+        {
+            "key": "609",
+            "label": "2160p HDR",
+            "audio": "Atmos",
+            "formats": {"resolution": "2160p", "hdr": "hdr10", "audio": "atmos", "3d": False},
+        },
+        {
+            "key": "477746",
+            "label": "1080p",
+            "audio": "DTS 5.1",
+            "formats": {"resolution": "1080p", "hdr": "sdr", "audio": "dts", "3d": False},
+        },
     ]
 
 
@@ -1075,7 +1100,13 @@ async def test_copy_year_fills_a_gap(
     ]
     response = await call(hass, SERVICE_LIST_MOVIES)
     assert response["movies"] == [
-        {"key": "1", "title": "Thor", "year": 2011, "poster": response["movies"][0]["poster"]}
+        {
+            "key": "1",
+            "title": "Thor",
+            "year": 2011,
+            "poster": response["movies"][0]["poster"],
+            "formats": formats("2160p", "sdr"),
+        }
     ]
 
 
@@ -1279,3 +1310,334 @@ async def test_get_movie_not_in_the_list_is_unwatched(
     mock_media_server.files["77"] = {"Key": 77, "Name": "Home video", **played(plays=3)}
     response = await call(hass, SERVICE_GET_MOVIE, key="77")
     assert response["watched"] is False and response["resume_seconds"] is None
+
+
+PHANTOM = (
+    r"\\SERVER\Movies\Star Wars Episode I (1999)"
+    r"\Star Wars Episode I (1999) [DV HDR10][TrueHD Atmos 7.1].mkv"
+)
+NO_FORMATS = formats()
+
+
+def test_formats_from_jrivers_fields() -> None:
+    """JRiver's own fields name the resolution, HDR and main soundtrack."""
+    file = {
+        "Key": 1,
+        "Dimensions": "3840 x 2160",
+        "HDR Format": "DolbyVision Profile 8.1, HDR10-compatible",
+        "Audio Codec": "TrueHD Atmos;AC-3",
+        "Channels": 8,
+    }
+    assert parse_formats(file).as_dict() == {
+        "resolution": "2160p",
+        "hdr": "dolby_vision",
+        "audio": "atmos",
+        "3d": False,
+    }
+
+
+def test_formats_fall_back_to_the_file_name() -> None:
+    """With JRiver's fields empty, the file's own name is read."""
+    assert parse_formats({"Key": 1, "Filename": PHANTOM}).as_dict() == {
+        "resolution": None,
+        "hdr": "dolby_vision",
+        "audio": "atmos",
+        "3d": False,
+    }
+
+
+def test_jrivers_fields_come_before_the_file_name() -> None:
+    """A filled field wins over what the file name says."""
+    file = {
+        "Key": 1,
+        "Dimensions": "1920 x 800",
+        "HDR Format": "HDR10",
+        "Audio Codec": "DTS",
+        "Filename": r"\\SERVER\Movies\Orbit 2160p DV TrueHD.mkv",
+    }
+    assert parse_formats(file).as_dict() == {
+        "resolution": "1080p",
+        "hdr": "hdr10",
+        "audio": "dts",
+        "3d": False,
+    }
+
+
+def test_a_3d_copy_keeps_empty_formats() -> None:
+    """A 3D copy is marked by its name, and its label says 3D."""
+    file = {
+        "Key": 3,
+        "Name": "Star Wars: Episode I (3D)",
+        "Filename": r"\\SERVER\3D\Episode I.SBS.mkv",
+    }
+    assert parse_formats(file).as_dict() == {
+        "resolution": None,
+        "hdr": None,
+        "audio": None,
+        "3d": True,
+    }
+    assert parse_copy(file).label == "3D"
+
+
+@pytest.mark.parametrize(
+    "file",
+    [
+        # as the library marks it: the name, with an ISO that says nothing
+        {"Name": "Star Wars: Episode I - The Phantom Menace (3D)", "Filename": "a1b2c3.iso"},
+        {"Name": "Avatar [3D]"},
+        {"Name": "Avatar (3d)"},
+        {"Name": "Episode I", "Filename": r"\\SERVER\Movies\ZVEZDNYE_VOYNY_DISC_1_3D.iso"},
+        {"Name": "Avatar", "Filename": r"\\SERVER\Movies\Avatar.HSBS.mkv"},
+        {"Name": "Avatar", "Filename": r"\\SERVER\Movies\Avatar SBS.mkv"},
+        {"Name": "Avatar", "Filename": r"\\SERVER\Movies\Avatar [MVC].mkv"},
+        {"Name": "Avatar", "Filename": "/mnt/movies/Avatar 3D.mkv"},
+    ],
+)
+def test_a_3d_copy(file: dict) -> None:
+    """3D is marked in the name, or by a word in the file's own name."""
+    assert is_3d(file)
+    assert parse_formats({"Key": 1, **file}).is_3d
+
+
+def test_a_title_with_3d_in_it_isnt_a_3d_copy() -> None:
+    """Only a marked name or a whole word in the file's name counts."""
+    assert not is_3d({"Name": "Step Up 3D", "Filename": r"\\SERVER\Movies\Step Up.mkv"})
+    assert not is_3d({"Name": "Jaws 3-D"})
+    assert not is_3d({"Name": "Dissolve", "Filename": r"\\SERVER\Movies\Disbsolve.mkv"})
+    # a folder named 3D isn't the file's own name
+    assert not is_3d({"Name": "Orbit", "Filename": r"\\SERVER\3D\Orbit.mkv"})
+    assert not is_3d({})
+
+
+async def test_a_3d_copy_is_never_the_best_copy(fake_server: FakeMediaServer) -> None:
+    """A 3D copy is listed after every other copy, even a smaller one."""
+    m, _ = await _one(
+        fake_server,
+        movie(1, "Orbit (3D)", **tmdb(100, "1920 x 1080")),
+        movie(2, "Orbit", **tmdb(100, "1280 x 720")),
+    )
+    assert m.key == 2
+    assert [c.key for c in m.copies] == [2, 1]
+    assert [c.label for c in m.copies] == ["720p", "3D"]
+    assert m.formats.as_dict() == {"resolution": "720p", "hdr": "sdr", "audio": None, "3d": False}
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "expected"),
+    [
+        # HDR Format, every value the library holds
+        ("HDR Format", "DolbyVision Profile 8.1, HDR10-compatible", "dolby_vision"),
+        ("HDR Format", "DolbyVision Profile 7, HDR10-compatible", "dolby_vision"),
+        ("HDR Format", "DolbyVision Profile 7 FEL, HDR10-compatible", "dolby_vision"),
+        ("HDR Format", "DolbyVision Profile 7 MEL, HDR10-compatible", "dolby_vision"),
+        ("HDR Format", "DolbyVision Profile 8.6", "dolby_vision"),
+        ("HDR Format", "DolbyVision Profile 6, HDR10-compatible", "dolby_vision"),
+        ("HDR Format", "HDR10+", "hdr10_plus"),
+        ("HDR Format", "HDR10 Plus", "hdr10_plus"),
+        ("HDR Format", "HDR10", "hdr10"),
+        ("HDR Format", "HLG", "hdr10"),
+        # Audio Codec, every value the library holds
+        ("Audio Codec", "AAC LC", "other"),
+        ("Audio Codec", "E-AC3", "dd_plus"),
+        ("Audio Codec", "AC-3", "dd"),
+        ("Audio Codec", "DTS", "dts"),
+        ("Audio Codec", "TrueHD Atmos", "atmos"),
+        ("Audio Codec", "DTS-HD MA", "dts_hd_ma"),
+        ("Audio Codec", "E-AC3 Atmos", "atmos"),
+        ("Audio Codec", "TrueHD", "truehd"),
+        ("Audio Codec", "FLAC", "pcm"),
+        ("Audio Codec", "DTS:X", "dtsx"),
+        ("Audio Codec", "AAC HE-AAC", "other"),
+        ("Audio Codec", "DTS-HD MA + DTS:X", "dtsx"),
+        ("Audio Codec", "DTS-ES", "dts"),
+        ("Audio Codec", "Dolby TrueHD + Dolby Atmos", "atmos"),
+        ("Audio Codec", "MP3", "other"),
+        ("Audio Codec", "Dolby Digital Plus + Dolby Atmos", "atmos"),
+        ("Audio Codec", "DTS:X IMAX", "dtsx"),
+        ("Audio Codec", "DTS-HD HRA", "dts"),
+        ("Audio Codec", "DTS-HD MA + DTS:X IMAX", "dtsx"),
+        ("Audio Codec", "PCM_S24LE", "pcm"),
+        ("Audio Codec", "MP2", "other"),
+        ("Audio Codec", "DTS-HD HRA + DTS:X", "dtsx"),
+        ("Audio Codec", "AAC HE-AACv2", "other"),
+        # the other spellings the rules name
+        ("Audio Codec", "DTS-X", "dtsx"),
+        ("Audio Codec", "DTS-HD Master Audio", "dts_hd_ma"),
+        ("Audio Codec", "E-AC-3", "dd_plus"),
+        ("Audio Codec", "EAC3", "dd_plus"),
+        ("Audio Codec", "DD+", "dd_plus"),
+        ("Audio Codec", "DD+ 5.1", "dd_plus"),
+        ("Audio Codec", "AC3", "dd"),
+        ("Audio Codec", "LPCM", "pcm"),
+        ("Audio Codec", "PCM", "pcm"),
+        # only the first entry counts
+        ("Audio Codec", "AC-3;TrueHD Atmos", "dd"),
+        # the file name, one row per word in the rules
+        ("Filename", "Orbit 2160p.mkv", "2160p"),
+        ("Filename", "Orbit 4K.mkv", "2160p"),
+        ("Filename", "Orbit.UHD.mkv", "2160p"),
+        ("Filename", "Orbit 1080p.mkv", "1080p"),
+        ("Filename", "Orbit 1080i.mkv", "1080p"),
+        ("Filename", "Orbit 720p.mkv", "720p"),
+        ("Filename", "Orbit 480p.mkv", "SD"),
+        ("Filename", "Orbit 576p.mkv", "SD"),
+        ("Filename", "Orbit DVD.iso", "SD"),
+        ("Filename", "Orbit DV.mkv", "dolby_vision"),
+        ("Filename", "Orbit DoVi.mkv", "dolby_vision"),
+        ("Filename", "Orbit Dolby Vision.mkv", "dolby_vision"),
+        ("Filename", "Orbit.Dolby.Vision.mkv", "dolby_vision"),
+        ("Filename", "Orbit HDR10+.mkv", "hdr10_plus"),
+        ("Filename", "Orbit HDR10Plus.mkv", "hdr10_plus"),
+        ("Filename", "Orbit HDR10P.mkv", "hdr10_plus"),
+        ("Filename", "Orbit HDR10.mkv", "hdr10"),
+        ("Filename", "Orbit HDR.mkv", "hdr10"),
+        ("Filename", "Orbit Atmos.mkv", "atmos"),
+        ("Filename", "Orbit DTS:X.mkv", "dtsx"),
+        ("Filename", "Orbit DTS-X.mkv", "dtsx"),
+        ("Filename", "Orbit DTSX.mkv", "dtsx"),
+        ("Filename", "Orbit TrueHD 7.1.mkv", "truehd"),
+        ("Filename", "Orbit DTS-HD MA 5.1.mkv", "dts_hd_ma"),
+        ("Filename", "Orbit.DTS-HD.MA.5.1.mkv", "dts_hd_ma"),
+        ("Filename", "Orbit DTS-MA.mkv", "dts_hd_ma"),
+        ("Filename", "Orbit DTS.mkv", "dts"),
+        ("Filename", "Orbit DD+ 5.1.mkv", "dd_plus"),
+        ("Filename", "Orbit DDP.mkv", "dd_plus"),
+        ("Filename", "Orbit E-AC-3.mkv", "dd_plus"),
+        ("Filename", "Orbit EAC3.mkv", "dd_plus"),
+        ("Filename", "Orbit E-AC3.mkv", "dd_plus"),
+        ("Filename", "Orbit DD 5.1.mkv", "dd"),
+        ("Filename", "Orbit AC3.mkv", "dd"),
+        ("Filename", "Orbit AC-3.mkv", "dd"),
+        ("Filename", "Orbit PCM.mkv", "pcm"),
+        ("Filename", "Orbit LPCM.mkv", "pcm"),
+        ("Filename", "Orbit FLAC.mkv", "pcm"),
+        # case is ignored, and a word must stand alone
+        ("Filename", "orbit dts-hd ma.mkv", "dts_hd_ma"),
+        ("Filename", "DVDRip Odd.mkv", None),
+        ("Filename", "Hard Rain.mkv", None),
+        ("Filename", "Addams.mkv", None),
+        # DD+ followed by more letters is Dolby Digital with an upmixer
+        ("Filename", "Orbit DD+DSUR.mkv", "dd"),
+    ],
+)
+def test_each_audio_and_hdr_value(field: str, value: str, expected: str | None) -> None:
+    """Each spelling maps to one value, and only the first match counts."""
+    formats = parse_formats({"Key": 1, field: value}).as_dict()
+    found = [v for k, v in formats.items() if k != "3d" and v not in (None, "sdr")]
+    assert found == ([expected] if expected else [])
+
+
+def test_sdr_needs_a_known_resolution() -> None:
+    """No HDR is SDR only when the picture is known, and the file name names no HDR."""
+    assert parse_formats({"Key": 1, "Dimensions": "1920 x 1080"}).hdr == "sdr"
+    assert parse_formats({"Key": 1, "Filename": "Orbit 1080p.mkv"}).hdr == "sdr"
+    assert parse_formats({"Key": 1}).hdr is None
+    file = {"Key": 1, "Dimensions": "3840 x 2160", "Filename": PHANTOM}
+    assert parse_formats(file).hdr == "dolby_vision"
+
+
+def test_an_unlisted_codec_is_other() -> None:
+    """A codec the rules don't name is other; no codec is unknown."""
+    assert parse_formats({"Key": 1, "Audio Codec": "Opus"}).audio == "other"
+    assert parse_formats({"Key": 1, "Audio Codec": ""}).audio is None
+    assert parse_formats({"Key": 1, "Audio Codec": ";AC-3"}).audio is None
+
+
+async def test_list_movies_rows_carry_formats(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """Each row has the best copy's formats."""
+    mock_media_server.search_results = [
+        movie(1, "Orbit", **tmdb(100, "1920 x 1080")),
+        movie(
+            2,
+            "Orbit",
+            **tmdb(100, "3840 x 2160", "HDR10+"),
+            **{"Audio Codec": "DTS-HD MA + DTS:X"},
+        ),
+        movie(3, "Lone"),
+    ]
+    response = await call(hass, SERVICE_LIST_MOVIES)
+    four = {"resolution", "hdr", "audio", "3d"}
+    assert all(set(m["formats"]) == four for m in response["movies"])
+    rows = {m["key"]: m["formats"] for m in response["movies"]}
+    assert rows == {
+        "2": {"resolution": "2160p", "hdr": "hdr10_plus", "audio": "dtsx", "3d": False},
+        "3": NO_FORMATS,
+    }
+    fields = mock_media_server.calls_to("search_files")[0][1]["fields"]
+    assert "Filename" in fields
+
+
+async def test_get_movie_versions_carry_formats_and_3d(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """Each version has its formats, the 3D copy last; the top has the best copy's."""
+    files = [
+        movie(
+            126,
+            "Star Wars: Episode I - The Phantom Menace",
+            **tmdb(1893, "3840 x 2160", "DolbyVision Profile 8.1, HDR10-compatible"),
+            **{"Audio Codec": "TrueHD Atmos;AC-3;AC-3;AC-3", "Channels": 8},
+        ),
+        movie(
+            154080,
+            "Star Wars: Episode I - The Phantom Menace (3D)",
+            **tmdb(1893),
+            Filename=r"\\SERVER\Movies\8f3a2c.iso",
+        ),
+        movie(
+            477972,
+            "Star Wars: Episode I - The Phantom Menace",
+            **tmdb(1893, "1920 x 818"),
+            **{"Audio Codec": "DTS-ES;AC-3;AC-3", "Channels": 7},
+        ),
+    ]
+    mock_media_server.search_results = files
+    mock_media_server.files = {str(f["Key"]): f for f in files}
+    response = await call(hass, SERVICE_GET_MOVIE, key="154080")
+    best = {"resolution": "2160p", "hdr": "dolby_vision", "audio": "atmos", "3d": False}
+    assert response["formats"] == best
+    assert response["versions"] == [
+        {"key": "126", "label": "2160p HDR", "audio": "Atmos", "formats": best},
+        {
+            "key": "477972",
+            "label": "1080p",
+            "audio": "DTS-ES 6.1",
+            "formats": {"resolution": "1080p", "hdr": "sdr", "audio": "dts", "3d": False},
+        },
+        {
+            "key": "154080",
+            "label": "3D",
+            "audio": None,
+            "formats": {**NO_FORMATS, "3d": True},
+        },
+    ]
+
+
+async def test_get_movie_not_listed_has_its_own_formats(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """A file outside the movie list describes itself."""
+    mock_media_server.files["7"] = {
+        "Key": 7,
+        "Name": "Home video",
+        "Media Type": "Video",
+        "Filename": "/videos/Home video 1080p.mkv",
+    }
+    response = await call(hass, SERVICE_GET_MOVIE, key="7")
+    formats = {"resolution": "1080p", "hdr": "sdr", "audio": None, "3d": False}
+    assert response["formats"] == formats
+    assert response["versions"][0]["formats"] == formats
+
+
+async def test_peek_never_loads(fake_server: FakeMediaServer) -> None:
+    """peek answers from the list already loaded, and never loads it."""
+    fake_server.search_results = [movie(1, "Orbit", **tmdb(100)), movie(2, "Orbit", **tmdb(100))]
+    library = MovieLibrary(fake_server)
+    assert library.peek(1) is None
+    assert fake_server.calls_to("search_files") == []
+    await library.list_movies("title")
+    assert library.peek(2).key == 1
+    assert library.peek(99) is None
+    assert len(fake_server.calls_to("search_files")) == 1

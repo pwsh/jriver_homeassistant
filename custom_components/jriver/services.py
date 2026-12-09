@@ -414,6 +414,7 @@ async def _async_list_movies(call: ServiceCall) -> ServiceResponse:
                 "poster": async_poster_url(call.hass, entry.entry_id, movie.poster_key, *size)
                 if movie.poster_key is not None
                 else None,
+                "formats": movie.formats.as_dict(),
             }
             for movie in movies[offset : offset + limit]
         ],
@@ -469,7 +470,16 @@ async def _async_get_movie(call: ServiceCall) -> ServiceResponse:
         "backdrop": async_backdrop_url(call.hass, entry.entry_id, backdrop_key, *backdrop_size)
         if backdrop_key is not None
         else None,
-        "versions": [{"key": str(c.key), "label": c.label, "audio": c.audio} for c in copies],
+        "formats": copies[0].formats.as_dict(),
+        "versions": [
+            {
+                "key": str(c.key),
+                "label": c.label,
+                "audio": c.audio,
+                "formats": c.formats.as_dict(),
+            }
+            for c in copies
+        ],
         "watched": is_watched(movie) if movie else False,
         "resume_seconds": resume_seconds(movie) if movie else None,
     }
@@ -504,6 +514,7 @@ def _timeline_movie(call: ServiceCall, entry: JRiverConfigEntry, movie: Movie) -
         if movie.poster_key is not None
         else None,
         "resume_seconds": resume_seconds(movie),
+        "formats": movie.formats.as_dict(),
     }
 
 

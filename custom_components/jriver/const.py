@@ -67,6 +67,8 @@ MOVIE_LIST_FIELDS: Final = [
     "HDR Format",
     "Audio Codec",
     "Channels",
+    # the file's own name, for the formats JRiver doesn't hold and to find 3D copies
+    "Filename",
     "Date (year)",
     "Date",
     # play state: whether it was watched, when, and where to resume
