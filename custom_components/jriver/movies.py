@@ -158,7 +158,6 @@ class Copy:
 
     key: int
     width: int | None = None
-    hdr: bool = False
     audio: str | None = None
     plays: int = 0
     # seconds since 1970, 0 if never played
@@ -170,15 +169,17 @@ class Copy:
     formats: Formats = Formats()
 
     @property
-    def label(self) -> str | None:
-        """Describe the copy, such as 2160p HDR or 3D, or None if its size is unknown.
+    def hdr(self) -> bool:
+        """Return True if the copy is HDR, as its formats say, so a file name can tell it."""
+        return self.formats.hdr not in (None, "sdr")
 
-        HDR is as in its formats, so a file name can tell it.
-        """
+    @property
+    def label(self) -> str | None:
+        """Describe the copy, such as 2160p HDR or 3D, or None if its size is unknown."""
         if self.formats.is_3d:
             return "3D"
         name = _resolution_name(self.width)
-        return f"{name} HDR" if name and self.formats.hdr not in (None, "sdr") else name
+        return f"{name} HDR" if name and self.hdr else name
 
     @property
     def rank(self) -> tuple[bool, int, bool, int]:
@@ -407,7 +408,6 @@ def parse_copy(file: dict) -> Copy:
     return Copy(
         key=int(file["Key"]),
         width=_width(file),
-        hdr=bool(str(file.get("HDR Format") or "").strip()),
         audio=parse_audio(file),
         plays=plays,
         last_played=last_played,

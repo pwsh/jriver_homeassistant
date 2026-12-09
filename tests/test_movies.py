@@ -1544,6 +1544,17 @@ def test_the_label_names_hdr_from_the_file_name() -> None:
     assert parse_copy({"Key": 1, "Filename": "Orbit [DV].mkv"}).label is None
 
 
+async def test_hdr_from_the_file_name_ranks_first(fake_server: FakeMediaServer) -> None:
+    """Of two 2160p copies, the one whose file name says HDR is the best copy."""
+    m, _ = await _one(
+        fake_server,
+        movie(1, "Orbit", **tmdb(100, "3840 x 2160")),
+        movie(2, "Orbit", **tmdb(100, "3840 x 2160"), Filename=r"\\SERVER\Movies\Orbit [DV].mkv"),
+    )
+    assert [c.key for c in m.copies] == [2, 1]
+    assert [c.label for c in m.copies] == ["2160p HDR", "2160p"]
+
+
 def test_sdr_needs_a_known_resolution() -> None:
     """No HDR is SDR only when the picture is known, and the file name names no HDR."""
     assert parse_formats({"Key": 1, "Dimensions": "1920 x 1080"}).hdr == "sdr"
