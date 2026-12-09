@@ -1,0 +1,372 @@
+[
+  {
+    "type": "movie",
+    "movie": {
+      "ids": {
+        "imdb": "tt0458339",
+        "plex": {
+          "guid": "5d77682a103a2d001f564ffb",
+          "slug": "captain-america-the-first-avenger"
+        },
+        "slug": "captain-america-the-first-avenger-2011",
+        "tmdb": 1771,
+        "trakt": 1170
+      },
+      "year": 2011,
+      "title": "Captain America: The First Avenger"
+    },
+    "rank": 1,
+    "id": 37745122,
+    "listed_at": "2015-07-16T15:01:36.000Z",
+    "notes": null,
+    "my_rating": null
+  },
+  {
+    "type": "season",
+    "show": {
+      "ids": {
+        "imdb": "tt3475734",
+        "plex": {
+          "guid": "5d9c084ce98e47001eb0c0b7",
+          "slug": "marvels-agent-carter"
+        },
+        "slug": "marvel-s-agent-carter",
+        "tmdb": 61550,
+        "tvdb": 281485,
+        "trakt": 77677
+      },
+      "year": 2015,
+      "title": "Marvel's Agent Carter",
+      "aired_episodes": 18
+    },
+    "season": {
+      "ids": {
+        "plex": {
+          "guid": "602e641fc4f5e6002c252d83"
+        },
+        "tmdb": 63213,
+        "tvdb": 585033,
+        "trakt": 83598
+      },
+      "number": 1
+    },
+    "rank": 2,
+    "id": 92178558,
+    "listed_at": "2016-04-24T15:44:25.000Z",
+    "notes": null,
+    "my_rating": null
+  },
+  {
+    "type": "season",
+    "show": {
+      "ids": {
+        "imdb": "tt3475734",
+        "plex": {
+          "guid": "5d9c084ce98e47001eb0c0b7",
+          "slug": "marvels-agent-carter"
+        },
+        "slug": "marvel-s-agent-carter",
+        "tmdb": 61550,
+        "tvdb": 281485,
+        "trakt": 77677
+      },
+      "year": 2015,
+      "title": "Marvel's Agent Carter",
+      "aired_episodes": 18
+    },
+    "season": {
+      "ids": {
+        "plex": {
+          "guid": "602e6420c4f5e6002c252d86"
+        },
+        "tmdb": 71006,
+        "tvdb": 644969,
+        "trakt": 110761
+      },
+      "number": 2
+    },
+    "rank": 3,
+    "id": 92178561,
+    "listed_at": "2016-04-24T15:44:28.000Z",
+    "notes": null,
+    "my_rating": null
+  },
+  {
+    "type": "movie",
+    "movie": {
+      "ids": {
+        "imdb": "tt3067038",
+        "plex": {
+          "guid": "5d9f3941dfd12800208a4b5e",
+          "slug": "marvel-one-shot-agent-carter"
+        },
+        "slug": "marvel-one-shot-agent-carter-2013",
+        "tmdb": 211387,
+        "trakt": 130811
+      },
+      "year": 2013,
+      "title": "Marvel One-Shot: Agent Carter"
+    },
+    "rank": 4,
+    "id": 37747196,
+    "listed_at": "2015-07-16T15:06:39.000Z",
+    "notes": null,
+    "my_rating": null
+  },
+  {
+    "type": "episode",
+    "show": {
+      "ids": {
+        "imdb": null,
+        "plex": {
+          "guid": "65f34d6bf60e624131664774",
+          "slug": "stark-expo-shorts-1"
+        },
+        "slug": "stark-expo-shorts",
+        "tmdb": 340398,
+        "tvdb": 361608,
+        "trakt": 230726
+      },
+      "year": 2010,
+      "title": "Stark Expo Shorts",
+      "aired_episodes": 5
+    },
+    "episode": {
+      "ids": {
+        "imdb": null,
+        "plex": {
+          "guid": "65f34d6bf60e624131664777"
+        },
+        "tmdb": 8032403,
+        "tvdb": 7106488,
+        "trakt": 11627018
+      },
+      "title": "Stark Expo 1974",
+      "number": 1,
+      "season": 1
+    },
+    "rank": 5,
+    "id": 964880087,
+    "listed_at": "2024-01-19T20:35:45.000Z",
+    "notes": null,
+    "my_rating": null
+  },
+  {
+    "type": "movie",
+    "movie": {
+      "ids": {
+        "imdb": "tt4154664",
+        "plex": {
+          "guid": "5d9f3c7c9dd5f4001e84c1a7",
+          "slug": "captain-marvel"
+        },
+        "slug": "captain-marvel-2019",
+        "tmdb": 299537,
+        "trakt": 193963
+      },
+      "year": 2019,
+      "title": "Captain Marvel"
+    },
+    "rank": 6,
+    "id": 335329628,
+    "listed_at": "2018-03-01T11:23:12.000Z",
+    "notes": null,
+    "my_rating": null
+  },
+  {
+    "type": "movie",
+    "movie": {
+      "ids": {
+        "imdb": "tt0371746",
+        "plex": {
+          "guid": "5d776829151a60001f24b3db",
+          "slug": "iron-man"
+        },
+        "slug": "iron-man-2008",
+        "tmdb": 1726,
+        "trakt": 1157
+      },
+      "year": 2008,
+      "title": "Iron Man"
+    },
+    "rank": 7,
+    "id": 37745129,
+    "listed_at": "2015-07-16T15:02:04.000Z",
+    "notes": null,
+    "my_rating": null
+  },
+  {
+    "type": "episode",
+    "show": {
+      "ids": {
+        "imdb": null,
+        "plex": {
+          "guid": "65f34d6bf60e624131664774",
+          "slug": "stark-expo-shorts-1"
+        },
+        "slug": "stark-expo-shorts",
+        "tmdb": 340398,
+        "tvdb": 361608,
+        "trakt": 230726
+      },
+      "year": 2010,
+      "title": "Stark Expo Shorts",
+      "aired_episodes": 5
+    },
+    "episode": {
+      "ids": {
+        "imdb": null,
+        "plex": {
+          "guid": "6a9ffea6f5702ab3866d1f49"
+        },
+        "tmdb": 8032423,
+        "tvdb": 7106491,
+        "trakt": 11627025
+      },
+      "title": "Stark Expo 2010: CordCo",
+      "number": 4,
+      "season": 1
+    },
+    "rank": 8,
+    "id": 964881050,
+    "listed_at": "2024-01-19T20:38:50.000Z",
+    "notes": null,
+    "my_rating": null
+  },
+  {
+    "type": "episode",
+    "show": {
+      "ids": {
+        "imdb": null,
+        "plex": {
+          "guid": "65f34d6bf60e624131664774",
+          "slug": "stark-expo-shorts-1"
+        },
+        "slug": "stark-expo-shorts",
+        "tmdb": 340398,
+        "tvdb": 361608,
+        "trakt": 230726
+      },
+      "year": 2010,
+      "title": "Stark Expo Shorts",
+      "aired_episodes": 5
+    },
+    "episode": {
+      "ids": {
+        "imdb": null,
+        "plex": {
+          "guid": "6a9ffea5f5702ab3866d1f48"
+        },
+        "tmdb": 8032424,
+        "tvdb": 7106493,
+        "trakt": 11627028
+      },
+      "title": "Stark Expo 2010: Fujikawa",
+      "number": 5,
+      "season": 1
+    },
+    "rank": 9,
+    "id": 964881061,
+    "listed_at": "2024-01-19T20:38:55.000Z",
+    "notes": null,
+    "my_rating": null
+  },
+  {
+    "type": "episode",
+    "show": {
+      "ids": {
+        "imdb": null,
+        "plex": {
+          "guid": "65f34d6bf60e624131664774",
+          "slug": "stark-expo-shorts-1"
+        },
+        "slug": "stark-expo-shorts",
+        "tmdb": 340398,
+        "tvdb": 361608,
+        "trakt": 230726
+      },
+      "year": 2010,
+      "title": "Stark Expo Shorts",
+      "aired_episodes": 5
+    },
+    "episode": {
+      "ids": {
+        "imdb": null,
+        "plex": {
+          "guid": "65f48a3171c733a433cd6ddb"
+        },
+        "tmdb": 8032420,
+        "tvdb": 7106489,
+        "trakt": 11627021
+      },
+      "title": "Stark Expo 2010: Better Living Through Technology",
+      "number": 2,
+      "season": 1
+    },
+    "rank": 10,
+    "id": 964881071,
+    "listed_at": "2024-01-19T20:38:59.000Z",
+    "notes": null,
+    "my_rating": null
+  },
+  {
+    "type": "episode",
+    "show": {
+      "ids": {
+        "imdb": null,
+        "plex": {
+          "guid": "65f34d6bf60e624131664774",
+          "slug": "stark-expo-shorts-1"
+        },
+        "slug": "stark-expo-shorts",
+        "tmdb": 340398,
+        "tvdb": 361608,
+        "trakt": 230726
+      },
+      "year": 2010,
+      "title": "Stark Expo Shorts",
+      "aired_episodes": 5
+    },
+    "episode": {
+      "ids": {
+        "imdb": null,
+        "plex": {
+          "guid": "6a9ffea6f5702ab3866d1f4a"
+        },
+        "tmdb": 8032422,
+        "tvdb": 7106490,
+        "trakt": 11627024
+      },
+      "title": "Stark Expo 2010: AccuTech",
+      "number": 3,
+      "season": 1
+    },
+    "rank": 11,
+    "id": 964881068,
+    "listed_at": "2024-01-19T20:38:57.000Z",
+    "notes": null,
+    "my_rating": null
+  },
+  {
+    "type": "movie",
+    "movie": {
+      "ids": {
+        "imdb": "tt1228705",
+        "plex": {
+          "guid": "5d776834a091de001f2e7cf9",
+          "slug": "iron-man-2"
+        },
+        "slug": "iron-man-2-2010",
+        "tmdb": null,
+        "trakt": 5355
+      },
+      "year": 2010,
+      "title": "Iron Man 2"
+    },
+    "rank": 12,
+    "id": 37745162,
+    "listed_at": "2015-07-16T15:02:36.000Z",
+    "notes": null,
+    "my_rating": null
+  }
+]
