@@ -456,9 +456,10 @@ couldn't be written. A failed playlist is written again on the next sync.
 
 `error` says why a list couldn't be fetched: `auth` when Trakt refused the client ID,
 `not_found` when the list doesn't exist or is private, and `unreachable` when Trakt couldn't be
-reached or gave no movies. When a fetch fails or gives no movies, the timeline keeps the movies
-from its last good fetch, and its playlist is left as it is. The lists are stored in Home
-Assistant, so a restart needs no Trakt.
+reached or gave no movies. When a fetch fails or gives no movies, the timeline keeps the list
+from its last good fetch. That list is still matched against your library, so if the library
+changed, the playlist is rebuilt from it. The lists are stored in Home Assistant, so a restart
+needs no Trakt.
 
 If none of a timeline's movies match, though some did before, the playlist is left alone. That
 is more likely a library that is empty or wrong for now than movies that are all gone.

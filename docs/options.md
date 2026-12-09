@@ -148,7 +148,8 @@ Star Wars = https://trakt.tv/users/xrayblaster/lists/star-wars-chronological-ord
 
 The name becomes the playlist's name and the timeline's `id`, written in lower case with `_`
 between words, so `Star Wars` has the id `star_wars`. A name can't hold `\` or `/`, and two
-lines can't give the same name. Blank lines are skipped. A line that isn't right is shown under
+lines can't give names that make the same id, such as names that differ only in case or
+spacing. Blank lines are skipped. A line that isn't right is shown under
 the form, and nothing is saved until it is fixed.
 
 The first time the step is shown, it offers these lists:
@@ -175,13 +176,15 @@ sync, as a [repair issue](#trakt-repair-issues).
 > want them.
 
 Submitting this form saves the whole options set and reloads the entry. If the timelines
-changed, a client ID was added, or a Trakt repair issue is open, they are fetched again right
-away.
+changed, a client ID was added or removed, or a Trakt repair issue is open, they are fetched again
+right away. Changing to a different client ID doesn't start a fetch by itself; it does when a
+Trakt repair issue is open, such as after Trakt refused the old ID.
 
 ### Trakt repair issues
 
 A sync that can't fetch a list raises a repair issue under **Settings > Repairs**. Each timeline
-keeps the movies from its last good fetch, and its playlist is left as it is.
+keeps the list from its last good fetch. That list is still matched against your library, so
+the playlist is rebuilt from it if the library changed.
 
 | Issue | When | What to do |
 | --- | --- | --- |

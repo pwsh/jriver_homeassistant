@@ -15,8 +15,10 @@ nav_order: 12
 - Add timelines: public Trakt lists in story order, set up in the options with a Trakt client
   ID. Each becomes a playlist under `Timelines` in Media Center, holding the movies you have, in
   order. They are fetched once a day; a failed fetch keeps the last timeline.
-- Add `jriver.sync_timelines`, `jriver.list_timelines` and `jriver.list_timeline`, which give
-  each timeline's watched count and next movie.
+- Add `jriver.sync_timelines`, which fetches the lists now and reports what matched and what's
+  missing.
+- Add `jriver.list_timelines` and `jriver.list_timeline`: each timeline's progress and next
+  movie, and one timeline's movies in order.
 - Add `jriver.mark_watched`. Unmarking the movie marked last puts back its plays and last play
   exactly.
 - Add `watched` and `resume_seconds` to `jriver.get_movie`.
