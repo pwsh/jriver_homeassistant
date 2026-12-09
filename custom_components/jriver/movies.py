@@ -257,8 +257,8 @@ def parse_copy(file: dict) -> Copy:
     )
 
 
-def resume_seconds(movie: Movie) -> int | None:
-    """Return where the best copy would resume, or None.
+def _bookmark(movie: Movie) -> int | None:
+    """Return the best copy's bookmark, or None if it's too near either end.
 
     A bookmark in the first two minutes or the last 5% doesn't count. If the length is
     unknown, only the first two minutes are ignored.
@@ -277,7 +277,16 @@ def is_watched(movie: Movie) -> bool:
     """Return True if any copy was played to the end."""
     if not any(c.plays > 0 for c in movie.copies):
         return False
-    return not WATCHED_NEEDS_NO_BOOKMARK or resume_seconds(movie) is None
+    return not WATCHED_NEEDS_NO_BOOKMARK or _bookmark(movie) is None
+
+
+def resume_seconds(movie: Movie) -> int | None:
+    """Return where an unwatched movie would resume, or None.
+
+    That's the best copy's bookmark, unless it's in the first two minutes or the last 5%.
+    A watched movie starts again from the beginning.
+    """
+    return None if is_watched(movie) else _bookmark(movie)
 
 
 def last_watched(movie: Movie) -> float | None:
@@ -352,6 +361,8 @@ class MovieLibrary:
         self._by_key: dict[int, Movie] = {}
         self._by_tmdb: dict[int, Movie] = {}
         self._loaded_at: float | None = None
+        # counts invalidations, so a load already under way can't undo one
+        self._generation = 0
         self._lock = asyncio.Lock()
 
     async def _get(self, max_age: float = MOVIES_REFRESH_INTERVAL) -> list[Movie]:
@@ -359,6 +370,7 @@ class MovieLibrary:
         async with self._lock:
             now = time.monotonic()
             if self._loaded_at is None or now - self._loaded_at >= max_age:
+                generation = self._generation
                 files = await self._server.search_files(MOVIE_QUERY, fields=MOVIE_LIST_FIELDS)
                 # copies of a movie share its TMDB number, files without one stand alone
                 groups: dict[object, list[_File]] = {}
@@ -383,7 +395,8 @@ class MovieLibrary:
                 self._movies = [_combine(group) for group in groups.values()]
                 self._by_key = {c.key: m for m in self._movies for c in m.copies}
                 self._by_tmdb = {m.tmdb_id: m for m in self._movies if m.tmdb_id}
-                self._loaded_at = now
+                # a list loaded while play state changed is used, but loaded again next time
+                self._loaded_at = now if generation == self._generation else None
             return self._movies
 
     async def list_movies(
@@ -427,6 +440,7 @@ class MovieLibrary:
 
     def invalidate(self) -> None:
         """Load the list again when it's next needed, as play state has changed."""
+        self._generation += 1
         self._loaded_at = None
 
     async def refresh(self, max_age: float) -> None:

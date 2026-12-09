@@ -1190,6 +1190,29 @@ async def test_a_copy_keeps_last_played_as_jriver_sent_it(fake_server: FakeMedia
     assert m.copies[0].last_played == 1_700_000_000
 
 
+async def test_a_watched_movie_does_not_resume(fake_server: FakeMediaServer) -> None:
+    """A played movie starts again, even with a bookmark mid-film."""
+    m, _ = await _one(fake_server, movie(1, "Thor", **played(plays=1, bookmark=3720)))
+    assert is_watched(m) and resume_seconds(m) is None
+
+
+async def test_invalidating_during_a_load_loads_again(fake_server: FakeMediaServer) -> None:
+    """A list that was loading when play state changed isn't kept as fresh."""
+    fake_server.search_results = [movie(1, "Thor")]
+    library = MovieLibrary(fake_server)
+    search = fake_server.search_files
+
+    async def search_then_invalidate(*args: Any, **kwargs: Any) -> list[dict]:
+        result = await search(*args, **kwargs)
+        library.invalidate()
+        return result
+
+    with patch.object(fake_server, "search_files", search_then_invalidate):
+        await library.refresh(15)
+    await library.refresh(15)
+    assert len(fake_server.calls_to("search_files")) == 2
+
+
 async def test_never_played_has_no_raw_last_play(fake_server: FakeMediaServer) -> None:
     """A null last play is kept as empty text."""
     m, _ = await _one(fake_server, movie(1, "Thor", **played()))
@@ -1236,6 +1259,16 @@ async def test_get_movie_says_watched_and_where_to_resume(
     mock_media_server.files["609"] = {"Key": 609, "Name": "Thor"}
     response = await call(hass, SERVICE_GET_MOVIE, key="609")
     assert response["watched"] is False and response["resume_seconds"] == 3720
+
+
+async def test_get_movie_watched_has_nowhere_to_resume(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """A watched movie has a bookmark mid-film, but nowhere to resume."""
+    mock_media_server.search_results = [movie(609, "Thor", **played(plays=1, bookmark=3720))]
+    mock_media_server.files["609"] = {"Key": 609, "Name": "Thor"}
+    response = await call(hass, SERVICE_GET_MOVIE, key="609")
+    assert response["watched"] is True and response["resume_seconds"] is None
 
 
 async def test_get_movie_not_in_the_list_is_unwatched(
