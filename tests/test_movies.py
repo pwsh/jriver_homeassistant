@@ -19,7 +19,15 @@ from custom_components.jriver.const import (
     SERVICE_LIST_MOVIES,
 )
 from custom_components.jriver.mcws import CannotConnectError
-from custom_components.jriver.movies import parse_audio
+from custom_components.jriver.movies import (
+    Movie,
+    MovieLibrary,
+    is_watched,
+    last_watched,
+    parse_audio,
+    parse_play_state,
+    resume_seconds,
+)
 from custom_components.jriver.posters import backdrop_paths
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
@@ -390,6 +398,8 @@ async def test_get_movie(
         "rating": "PG-13",
         "backdrop": None,
         "versions": [{"key": "18234", "label": None, "audio": None}],
+        "watched": False,
+        "resume_seconds": None,
     }
 
 
@@ -409,6 +419,8 @@ async def test_get_movie_with_nothing_known(
         "poster": None,
         "backdrop": None,
         "versions": [{"key": "7", "label": None, "audio": None}],
+        "watched": False,
+        "resume_seconds": None,
     }
 
 
@@ -1086,3 +1098,151 @@ async def test_invalid_search(
     """A search with nothing to look for, or a jump outside A to Z, is refused."""
     with pytest.raises(vol.Invalid):
         await call(hass, SERVICE_LIST_MOVIES, **data)
+
+
+def played(plays: int = 0, last: int = 0, bookmark: int = 0, duration: int = 7200) -> dict:
+    """Play state as Files/Search returns it, from seconds: a bookmark is milliseconds as text."""
+    return {
+        "Number Plays": plays or None,
+        "Last Played": last or None,
+        "Bookmark": str(bookmark * 1000) if bookmark else None,
+        "Duration": duration,
+    }
+
+
+async def _one(server: FakeMediaServer, *files: dict) -> tuple[Movie, MovieLibrary]:
+    """List some files and return the first movie, A to Z, and the library."""
+    server.search_results = list(files)
+    library = MovieLibrary(server)
+    return (await library.list_movies("title"))[0], library
+
+
+async def test_watched_if_any_copy_was_played(fake_server: FakeMediaServer) -> None:
+    """A movie is watched if any copy was played, and last watched at the latest play."""
+    m, _ = await _one(
+        fake_server,
+        movie(1, "Thor", **tmdb(10195, "3840 x 2160"), **played()),
+        movie(2, "Thor", **tmdb(10195, "1920 x 1080"), **played(plays=2, last=1_700_000_000)),
+    )
+    assert m.key == 1 and is_watched(m) and last_watched(m) == 1_700_000_000
+    assert m.tmdb_id == 10195
+
+
+async def test_never_played_is_unwatched(fake_server: FakeMediaServer) -> None:
+    """A movie nobody played has no last play and nowhere to resume."""
+    m, _ = await _one(fake_server, movie(1, "Thor", **played()))
+    assert not is_watched(m) and last_watched(m) is None and resume_seconds(m) is None
+
+
+@pytest.mark.parametrize(
+    ("bookmark", "expected"), [(119, None), (120, 120), (3720, 3720), (6839, 6839), (6840, None)]
+)
+async def test_resume_ignores_the_first_two_minutes_and_the_last_5_percent(
+    fake_server: FakeMediaServer, bookmark: int, expected: int | None
+) -> None:
+    """A bookmark near either end isn't somewhere to resume."""
+    m, _ = await _one(fake_server, movie(1, "Thor", **played(bookmark=bookmark, duration=7200)))
+    assert resume_seconds(m) == expected
+
+
+async def test_resume_without_a_duration(fake_server: FakeMediaServer) -> None:
+    """With no known length, only the first two minutes are ignored."""
+    m, _ = await _one(fake_server, movie(1, "Thor", **played(bookmark=7100, duration=0)))
+    assert resume_seconds(m) == 7100
+
+
+async def test_resume_is_the_best_copys(fake_server: FakeMediaServer) -> None:
+    """Only the copy that would play is resumed."""
+    m, _ = await _one(
+        fake_server,
+        movie(1, "Thor", **tmdb(10195, "3840 x 2160"), **played()),
+        movie(2, "Thor", **tmdb(10195, "1920 x 1080"), **played(bookmark=3000)),
+    )
+    assert resume_seconds(m) is None
+
+
+@pytest.mark.parametrize(("needs", "watched"), [(True, False), (False, True)])
+async def test_a_half_watched_movie_that_jriver_already_counted(
+    fake_server: FakeMediaServer, needs: bool, watched: bool
+) -> None:
+    """Whether a counted play with a bookmark is watched depends on when JRiver counts."""
+    m, _ = await _one(fake_server, movie(1, "Thor", **played(plays=1, bookmark=3000)))
+    with patch("custom_components.jriver.movies.WATCHED_NEEDS_NO_BOOKMARK", needs):
+        assert is_watched(m) is watched
+
+
+async def test_refresh_reloads_only_an_old_list(fake_server: FakeMediaServer) -> None:
+    """A recent list is kept, and an invalidated one reloaded."""
+    _, library = await _one(fake_server, movie(1, "Thor", **tmdb(10195, "3840 x 2160")))
+    await library.refresh(15)
+    assert len(fake_server.calls_to("search_files")) == 1
+    library.invalidate()
+    await library.refresh(15)
+    assert len(fake_server.calls_to("search_files")) == 2
+    assert (await library.by_tmdb(10195)).key == 1
+    assert (await library.by_tmdb(424242)) is None
+
+
+async def test_a_copy_keeps_last_played_as_jriver_sent_it(fake_server: FakeMediaServer) -> None:
+    """The last play is kept as JRiver sent it, so it can be written back."""
+    m, _ = await _one(fake_server, movie(1, "Thor", **played(plays=2, last=1_700_000_000)))
+    assert m.copies[0].last_played_raw == "1700000000"
+    assert m.copies[0].last_played == 1_700_000_000
+
+
+async def test_never_played_has_no_raw_last_play(fake_server: FakeMediaServer) -> None:
+    """A null last play is kept as empty text."""
+    m, _ = await _one(fake_server, movie(1, "Thor", **played()))
+    assert m.copies[0].last_played_raw == ""
+
+
+@pytest.mark.parametrize(
+    ("file", "expected"),
+    [
+        (
+            {"Number Plays": 2, "Last Played": 1735511810, "Bookmark": "1171328", "Duration": 5525},
+            (2, 1735511810.0, 1171.328, 5525.0),
+        ),
+        (
+            {
+                "Number Plays": "2",
+                "Last Played": "1735511810",
+                "Bookmark": "1171328",
+                "Duration": "5525.5",
+            },
+            (2, 1735511810.0, 1171.328, 5525.5),
+        ),
+        (
+            {"Number Plays": None, "Last Played": None, "Bookmark": None, "Duration": None},
+            (0, 0.0, 0.0, 0.0),
+        ),
+        (
+            {"Number Plays": "", "Last Played": "", "Bookmark": "", "Duration": ""},
+            (0, 0.0, 0.0, 0.0),
+        ),
+        ({}, (0, 0.0, 0.0, 0.0)),
+    ],
+)
+def test_parse_play_state(file: dict, expected: tuple) -> None:
+    """Numbers or text are read, a bookmark in milliseconds, and nothing as 0."""
+    assert parse_play_state(file) == expected
+
+
+async def test_get_movie_says_watched_and_where_to_resume(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """The details say whether the movie was watched, and where it would resume."""
+    mock_media_server.search_results = [movie(609, "Thor", **played(bookmark=3720))]
+    mock_media_server.files["609"] = {"Key": 609, "Name": "Thor"}
+    response = await call(hass, SERVICE_GET_MOVIE, key="609")
+    assert response["watched"] is False and response["resume_seconds"] == 3720
+
+
+async def test_get_movie_not_in_the_list_is_unwatched(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """A file that isn't a listed movie is unwatched, with nowhere to resume."""
+    mock_media_server.search_results = []
+    mock_media_server.files["77"] = {"Key": 77, "Name": "Home video", **played(plays=3)}
+    response = await call(hass, SERVICE_GET_MOVIE, key="77")
+    assert response["watched"] is False and response["resume_seconds"] is None

@@ -11,7 +11,14 @@ import time
 from typing import Any
 import unicodedata
 
-from .const import MAX_DESCRIPTION_LENGTH, MOVIE_LIST_FIELDS, MOVIES_REFRESH_INTERVAL
+from .const import (
+    MAX_DESCRIPTION_LENGTH,
+    MIN_RESUME_SECONDS,
+    MOVIE_LIST_FIELDS,
+    MOVIES_REFRESH_INTERVAL,
+    RESUME_END_FRACTION,
+    WATCHED_NEEDS_NO_BOOKMARK,
+)
 from .mcws import MediaServer, MediaSubType, MediaType
 
 MOVIE_QUERY = "[Media Type]=[Video] [Media Sub Type]=[Movie]"
@@ -59,6 +66,13 @@ class Copy:
     width: int | None = None
     hdr: bool = False
     audio: str | None = None
+    plays: int = 0
+    # seconds since 1970, 0 if never played
+    last_played: float = 0.0
+    # Last Played exactly as JRiver sent it, so it can be written back
+    last_played_raw: str = ""
+    bookmark_s: float = 0.0
+    duration_s: float = 0.0
 
     @property
     def label(self) -> str | None:
@@ -86,6 +100,7 @@ class Movie:
     poster_key: int | None = None
     copies: tuple[Copy, ...] = ()
     year: int | None = None
+    tmdb_id: int | None = None
     # the title as searched: see fold
     folded: str = field(default="", compare=False)
     # the title as sorted A to Z: see sort_title
@@ -210,15 +225,64 @@ def parse_audio(file: dict) -> str | None:
     return f"{codec} {_LAYOUTS.get(channels, f'{channels} ch')}"
 
 
+def parse_play_state(file: dict) -> tuple[int, float, float, float]:
+    """Return the plays, last play, bookmark and length, in seconds, with 0 for unknown.
+
+    The last play is seconds since 1970, and the bookmark arrives in milliseconds.
+    Numbers may arrive as text.
+    """
+    return (
+        int(_as_float(file.get("Number Plays"))),
+        _as_float(file.get("Last Played")),
+        _as_float(file.get("Bookmark")) / 1000,
+        _as_float(file.get("Duration")),
+    )
+
+
 def parse_copy(file: dict) -> Copy:
-    """Return what distinguishes this copy of a movie from others."""
+    """Return what distinguishes this copy of a movie from others, and its play state."""
     match = _DIMENSIONS.search(str(file.get("Dimensions") or ""))
+    plays, last_played, bookmark_s, duration_s = parse_play_state(file)
+    last_played_raw = file.get("Last Played")
     return Copy(
         key=int(file["Key"]),
         width=int(match.group(1)) if match else None,
         hdr=bool(str(file.get("HDR Format") or "").strip()),
         audio=parse_audio(file),
+        plays=plays,
+        last_played=last_played,
+        last_played_raw="" if last_played_raw is None else str(last_played_raw),
+        bookmark_s=bookmark_s,
+        duration_s=duration_s,
     )
+
+
+def resume_seconds(movie: Movie) -> int | None:
+    """Return where the best copy would resume, or None.
+
+    A bookmark in the first two minutes or the last 5% doesn't count. If the length is
+    unknown, only the first two minutes are ignored.
+    """
+    if not movie.copies:
+        return None
+    best = movie.copies[0]
+    if best.bookmark_s < MIN_RESUME_SECONDS:
+        return None
+    if best.duration_s > 0 and best.bookmark_s >= RESUME_END_FRACTION * best.duration_s:
+        return None
+    return int(best.bookmark_s)
+
+
+def is_watched(movie: Movie) -> bool:
+    """Return True if any copy was played to the end."""
+    if not any(c.plays > 0 for c in movie.copies):
+        return False
+    return not WATCHED_NEEDS_NO_BOOKMARK or resume_seconds(movie) is None
+
+
+def last_watched(movie: Movie) -> float | None:
+    """Return when any copy was last played, in seconds since 1970, or None if never."""
+    return max((c.last_played for c in movie.copies), default=0.0) or None
 
 
 def parse_tmdb_id(file: dict) -> int | None:
@@ -240,6 +304,7 @@ def _combine(files: list[_File]) -> Movie:
         poster_key=next((f.copy.key for f in files if f.has_artwork), None),
         copies=tuple(f.copy for f in files),
         year=best.year or next((f.year for f in files if f.year), None),
+        tmdb_id=best.tmdb_id,
         folded=fold(title),
         sort_key=sort_title(title),
     )
@@ -285,13 +350,15 @@ class MovieLibrary:
         self._server = server
         self._movies: list[Movie] = []
         self._by_key: dict[int, Movie] = {}
+        self._by_tmdb: dict[int, Movie] = {}
         self._loaded_at: float | None = None
         self._lock = asyncio.Lock()
 
-    async def _get(self) -> list[Movie]:
+    async def _get(self, max_age: float = MOVIES_REFRESH_INTERVAL) -> list[Movie]:
+        """Return the movies, loading them again if the list is max_age seconds old."""
         async with self._lock:
             now = time.monotonic()
-            if self._loaded_at is None or now - self._loaded_at >= MOVIES_REFRESH_INTERVAL:
+            if self._loaded_at is None or now - self._loaded_at >= max_age:
                 files = await self._server.search_files(MOVIE_QUERY, fields=MOVIE_LIST_FIELDS)
                 # copies of a movie share its TMDB number, files without one stand alone
                 groups: dict[object, list[_File]] = {}
@@ -315,6 +382,7 @@ class MovieLibrary:
                     groups.setdefault(group, []).append(listed)
                 self._movies = [_combine(group) for group in groups.values()]
                 self._by_key = {c.key: m for m in self._movies for c in m.copies}
+                self._by_tmdb = {m.tmdb_id: m for m in self._movies if m.tmdb_id}
                 self._loaded_at = now
             return self._movies
 
@@ -351,6 +419,19 @@ class MovieLibrary:
         """Return the movie a file holds, or None if it isn't a listed movie."""
         await self._get()
         return self._by_key.get(key)
+
+    async def by_tmdb(self, tmdb_id: int) -> Movie | None:
+        """Return the movie with this TMDB number, or None if the library hasn't one."""
+        await self._get()
+        return self._by_tmdb.get(tmdb_id)
+
+    def invalidate(self) -> None:
+        """Load the list again when it's next needed, as play state has changed."""
+        self._loaded_at = None
+
+    async def refresh(self, max_age: float) -> None:
+        """Load the list again if it's at least max_age seconds old."""
+        await self._get(max_age)
 
     async def list_genres(self) -> list[str]:
         """Return the genres that have at least one movie, A to Z."""

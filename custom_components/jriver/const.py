@@ -66,7 +66,20 @@ MOVIE_LIST_FIELDS: Final = [
     "Channels",
     "Date (year)",
     "Date",
+    # play state: whether it was watched, when, and where to resume
+    "Number Plays",
+    "Last Played",
+    "Bookmark",
+    "Duration",
 ]
+# a bookmark this early isn't somewhere to resume
+MIN_RESUME_SECONDS: Final = 120
+# nor one this close to the end, as a part of the movie's length
+RESUME_END_FRACTION: Final = 0.95
+# how old, in seconds, the movie list may be when a timeline is built
+TIMELINE_MAX_AGE: Final = 15
+# JRiver counts a play near the end, so a counted movie is watched despite its bookmark
+WATCHED_NEEDS_NO_BOOKMARK: Final = False
 MOVIE_DETAIL_FIELDS: Final = [
     *MOVIE_LIST_FIELDS,
     "Description",

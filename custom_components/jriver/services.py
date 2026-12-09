@@ -80,6 +80,7 @@ from .movies import (
     SORT_TITLE,
     Movie,
     has_artwork,
+    is_watched,
     parse_copy,
     parse_description,
     parse_genres,
@@ -87,6 +88,7 @@ from .movies import (
     parse_runtime,
     parse_year,
     query_words,
+    resume_seconds,
     start_of,
 )
 from .posters import async_backdrop_url, async_poster_url
@@ -432,6 +434,8 @@ async def _async_get_movie(call: ServiceCall) -> ServiceResponse:
         if backdrop_key is not None
         else None,
         "versions": [{"key": str(c.key), "label": c.label, "audio": c.audio} for c in copies],
+        "watched": is_watched(movie) if movie else False,
+        "resume_seconds": resume_seconds(movie) if movie else None,
     }
 
 
