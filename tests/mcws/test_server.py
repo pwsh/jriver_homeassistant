@@ -9,6 +9,7 @@ from custom_components.jriver.mcws import (
     CannotConnectError,
     KeyCommand,
     LibraryField,
+    MediaServerError,
     PlaybackState,
     Playlist,
     PlayMode,
@@ -493,6 +494,65 @@ async def test_playlist_files(fake, make_server) -> None:
     assert "Rating" in params["Fields"]
     with pytest.raises(ValueError, match="playlist_id is required"):
         await ms.get_playlist_files("")
+
+
+async def test_create_playlist_overwrites_at_its_path(fake, make_server) -> None:
+    """A playlist is made at its path, replacing any old one, and its ID comes back."""
+    fake.set("Playlists/Add", '<Response Status="OK"><Item Name="PlaylistID">812</Item></Response>')
+    ms = await make_server()
+    assert await ms.create_playlist("Timelines\\Marvel") == "812"
+    assert fake.params("Playlists/Add") == {
+        "Type": "Playlist",
+        "Path": "Timelines\\Marvel",
+        "CreateMode": "Overwrite",
+    }
+
+
+async def test_create_playlist_without_an_id_is_an_error(fake, make_server) -> None:
+    """A reply with no playlist ID is an error."""
+    fake.set("Playlists/Add", OK)
+    with pytest.raises(MediaServerError):
+        await (await make_server()).create_playlist("Timelines\\Marvel")
+
+
+async def test_clear_stored_playlist_by_id(fake, make_server) -> None:
+    """A stored playlist is emptied by its ID; an unknown ID gives False."""
+    fake.set("Playlist/Clear", OK)
+    ms = await make_server()
+    assert await ms.clear_stored_playlist("812") is True
+    assert fake.params("Playlist/Clear") == {"Playlist": "812", "PlaylistType": "ID"}
+    fake.set("Playlist/Clear", '<Response Status="Failure"/>')  # JRiver doesn't know the ID
+    assert await ms.clear_stored_playlist("999") is False
+
+
+async def test_add_playlist_files_keeps_order_in_batches(fake, make_server) -> None:
+    """Keys go in order, 200 per request, and an empty list sends nothing."""
+    fake.set("Playlist/AddFiles", OK)
+    ms = await make_server()
+    assert await ms.add_playlist_files("812", list(range(1, 252)))
+    assert fake.count("Playlist/AddFiles") == 2
+    assert fake.params("Playlist/AddFiles") == {
+        "Playlist": "812",
+        "PlaylistType": "ID",
+        "Keys": ",".join(map(str, range(201, 252))),
+    }
+    assert await ms.add_playlist_files("812", []) and fake.count("Playlist/AddFiles") == 2
+
+
+async def test_set_file_field_sends_a_raw_value_and_leaves_the_file_alone(
+    fake, make_server
+) -> None:
+    """A field is set from a raw value, in the library only."""
+    fake.set("File/SetInfo", OK)
+    assert await (await make_server()).set_file_field(609, "Number Plays", "1")
+    assert fake.params("File/SetInfo") == {
+        "File": "609",
+        "FileType": "Key",
+        "Field": "Number Plays",
+        "Value": "1",
+        "Formatted": "0",
+        "Dirty": "0",
+    }
 
 
 async def test_play_playlist(fake, make_server) -> None:

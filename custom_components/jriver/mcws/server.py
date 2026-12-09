@@ -46,6 +46,8 @@ _LOGGER = logging.getLogger(__name__)
 __all__ = ["MediaServer"]
 
 ONE_DAY_IN_SECONDS = 60 * 60 * 24
+# Playlist/AddFiles takes keys in the URL, so long lists go in batches of this size.
+PLAYLIST_ADD_BATCH = 200
 
 DEFAULT_PLAYBACK_FIELDS = [
     "Media Type",
@@ -567,6 +569,55 @@ class MediaServer:
             },
         )
         return resp
+
+    async def create_playlist(self, path: str) -> str:
+        """Make a stored playlist at the given path, replacing any there, and return its ID."""
+        _, resp = await self._conn.get_as_dict(
+            "Playlists/Add",
+            params={"Type": "Playlist", "Path": path, "CreateMode": "Overwrite"},
+        )
+        playlist_id = resp.get("PlaylistID")
+        if not playlist_id:
+            raise MediaServerError(f"No playlist ID for {path}")
+        return playlist_id
+
+    async def clear_stored_playlist(self, playlist_id: str) -> bool:
+        """Empty the stored playlist with the given ID. False if JRiver doesn't know it."""
+        ok, _ = await self._conn.get_as_dict(
+            "Playlist/Clear", params={"Playlist": playlist_id, "PlaylistType": "ID"}
+        )
+        return ok
+
+    async def add_playlist_files(self, playlist_id: str, keys: list[int]) -> bool:
+        """Add files to the end of a stored playlist, in order, a batch at a time."""
+        for start in range(0, len(keys), PLAYLIST_ADD_BATCH):
+            batch = keys[start : start + PLAYLIST_ADD_BATCH]
+            ok, _ = await self._conn.get_as_dict(
+                "Playlist/AddFiles",
+                params={
+                    "Playlist": playlist_id,
+                    "PlaylistType": "ID",
+                    "Keys": ",".join(str(k) for k in batch),
+                },
+            )
+            if not ok:
+                return False
+        return True
+
+    async def set_file_field(self, key: int, field: str, value: str) -> bool:
+        """Set a file's field from a raw value, in the library only (not the file's tags)."""
+        ok, _ = await self._conn.get_as_dict(
+            "File/SetInfo",
+            params={
+                "File": str(key),
+                "FileType": "Key",
+                "Field": field,
+                "Value": value,
+                "Formatted": "0",
+                "Dirty": "0",
+            },
+        )
+        return ok
 
     async def play_playlist(
         self,

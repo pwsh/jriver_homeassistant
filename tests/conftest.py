@@ -178,6 +178,12 @@ class FakeMediaServer:
         self.calls: list[tuple[str, tuple, dict]] = []
         self.fail: dict[str, BaseException] = {}
         self.closed = False
+        # stored playlists: path to keys, and playlist ID to path
+        self.playlists_made: dict[str, list[int]] = {}
+        self.playlist_ids: dict[str, str] = {}
+        self.playlist_creates = 0
+        self._next_playlist_id = 800
+        self.field_writes: list[tuple[int, str, str]] = []
 
     # -- helpers -----------------------------------------------------
 
@@ -316,6 +322,44 @@ class FakeMediaServer:
         """Return an image file by its path on the server."""
         self._record("get_image_file", path)
         return self.image_files.get(path)
+
+    async def create_playlist(self, path: str) -> str:
+        """Make an empty stored playlist at a path, with a new ID, and return the ID."""
+        self._record("create_playlist", path)
+        self.playlist_creates += 1
+        self.playlist_ids = {i: p for i, p in self.playlist_ids.items() if p != path}
+        self._next_playlist_id += 1
+        playlist_id = str(self._next_playlist_id)
+        self.playlist_ids[playlist_id] = path
+        self.playlists_made[path] = []
+        return playlist_id
+
+    async def clear_stored_playlist(self, playlist_id: str) -> bool:
+        """Empty a stored playlist. False for an unknown ID."""
+        self._record("clear_stored_playlist", playlist_id)
+        path = self.playlist_ids.get(playlist_id)
+        if path is None:
+            return False
+        self.playlists_made[path] = []
+        return True
+
+    async def add_playlist_files(self, playlist_id: str, keys: list[int]) -> bool:
+        """Add keys to the end of a stored playlist. False for an unknown ID."""
+        self._record("add_playlist_files", playlist_id, keys)
+        path = self.playlist_ids.get(playlist_id)
+        if path is None:
+            return False
+        self.playlists_made.setdefault(path, []).extend(keys)
+        return True
+
+    async def set_file_field(self, key: int, field: str, value: str) -> bool:
+        """Set a file's field, so a later search sees it."""
+        self._record("set_file_field", key, field, value)
+        self.field_writes.append((key, field, value))
+        for file in self.search_results:
+            if str(file.get("Key")) == str(key):
+                file[field] = value
+        return True
 
     def make_url(self, path: str) -> str:
         """Build an absolute URL."""
