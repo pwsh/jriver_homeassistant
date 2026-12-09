@@ -10,9 +10,11 @@ nav_order: 12
 > [repository](https://github.com/pwsh/jriver_homeassistant/blob/main/CHANGELOG.md) is
 > canonical; if the two disagree, believe the repository.
 
-## Unreleased
+## 2.5.1
 
 - Sort `jriver.list_movies` A to Z ignoring accents too, so *Édith* is under E, not after Z.
+- Skip punctuation at the start of a title in A to Z, so *¡Three Amigos!* is under T and
+  *"Wuthering Heights"* under W.
 
 ## 2.5.0
 

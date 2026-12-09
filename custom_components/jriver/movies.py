@@ -33,6 +33,8 @@ _CODEC_NAMES = (("AAC", "AAC"), ("PCM", "PCM"))
 # anything that isn't a letter or a digit, which a search treats as a space
 _NOT_WORD = re.compile(r"[\W_]+")
 
+# what A to Z skips at the start of a title: anything but a letter or a digit
+_LEADING_PUNCTUATION = re.compile(r"^[\W_]+")
 # a leading article that A to Z ignores, so The Matrix files under M
 _LEADING_THE = re.compile(r"the\s+\S")
 
@@ -137,9 +139,16 @@ def matches(movie: Movie, words: list[str]) -> bool:
 
 
 def sort_title(title: str) -> str:
-    """Return the title as sorted A to Z: ignoring case, accents and a leading "The"."""
-    title = _plain(title)
-    return title[3:].lstrip() if _LEADING_THE.match(title) else title
+    """Return the title as sorted A to Z.
+
+    That ignores case, accents, and leading punctuation and "The", so ¡Three Amigos! and
+    "Wuthering Heights" sort among the T and W titles.
+    """
+    plain = _plain(title)
+    key = _LEADING_PUNCTUATION.sub("", plain)
+    if _LEADING_THE.match(key):
+        key = _LEADING_PUNCTUATION.sub("", key[3:].lstrip())
+    return key or plain
 
 
 def title_order(movie: Movie) -> tuple[str, int]:

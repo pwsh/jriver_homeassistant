@@ -130,6 +130,37 @@ async def test_title_order_ignores_accents(
     assert jumped["offset"] == 2
 
 
+async def test_title_order_skips_leading_punctuation(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """Punctuation before the first letter or digit doesn't decide where a title files."""
+    mock_media_server.search_results = [
+        movie(1, "¡Three Amigos!"),
+        movie(2, '"Wuthering Heights"'),
+        movie(3, "#UNFIT"),
+        movie(4, "'85"),
+        movie(5, "$5 a Day"),
+        movie(6, "Zoom"),
+        movie(7, '"The Thing"'),
+        movie(8, "?!"),
+        movie(9, "Thor"),
+    ]
+    response = await call(hass, SERVICE_LIST_MOVIES, sort="title")
+    assert titles(response) == [
+        "$5 a Day",
+        "'85",
+        "?!",
+        '"The Thing"',
+        "Thor",
+        "¡Three Amigos!",
+        "#UNFIT",
+        '"Wuthering Heights"',
+        "Zoom",
+    ]
+    jumped = await call(hass, SERVICE_LIST_MOVIES, sort="title", jump_to="w", limit=1)
+    assert titles(jumped) == ['"Wuthering Heights"']
+
+
 async def test_list_movies_excludes_everything_else(
     hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server: FakeMediaServer
 ) -> None:
