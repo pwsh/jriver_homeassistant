@@ -10,7 +10,7 @@ nav_order: 12
 > [repository](https://github.com/pwsh/jriver_homeassistant/blob/main/CHANGELOG.md) is
 > canonical; if the two disagree, believe the repository.
 
-## Unreleased
+## 2.6.0
 
 - Add timelines: public Trakt lists in story order, set up in the options with a Trakt client
   ID. Each becomes a playlist under `Timelines` in Media Center, holding the movies you have, in

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.6.0
 
 - Add timelines: public Trakt lists in story order, set up in the options with a Trakt client
   ID. Each becomes a playlist under `Timelines` in Media Center, holding the movies you have, in
