@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import json
+
 from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 from pytest_homeassistant_custom_component.components.diagnostics import (
     get_diagnostics_for_config_entry,
 )
@@ -12,6 +15,8 @@ from custom_components.jriver.const import CONF_TIMELINES, CONF_TRAKT_CLIENT_ID
 from homeassistant.core import HomeAssistant
 
 from .conftest import build_entry, setup_integration
+
+CLIENT_ID = "trakt-id-7f3a91"
 
 
 async def test_diagnostics(
@@ -39,12 +44,26 @@ async def test_diagnostics(
 
 
 async def test_diagnostics_redact_the_trakt_client_id(
-    hass: HomeAssistant, hass_client: ClientSessionGenerator, mock_media_server
+    hass: HomeAssistant,
+    hass_client: ClientSessionGenerator,
+    mock_media_server,
+    aioclient_mock: AiohttpClientMocker,
 ) -> None:
-    """The Trakt client ID is a secret too; the timelines are listed."""
-    entry = await setup_integration(
-        hass, build_entry(options={CONF_TRAKT_CLIENT_ID: "ID", CONF_TIMELINES: []})
+    """The Trakt client ID is a secret too, and appears nowhere; the timelines are listed."""
+    aioclient_mock.get(
+        "https://api.trakt.tv/users/donxy/lists/marvel-cinematic-universe/items", json=[]
     )
+    entry = await setup_integration(
+        hass,
+        build_entry(
+            options={
+                CONF_TRAKT_CLIENT_ID: CLIENT_ID,
+                CONF_TIMELINES: ["Marvel = donxy/marvel-cinematic-universe"],
+            }
+        ),
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
     diagnostics = await get_diagnostics_for_config_entry(hass, hass_client, entry)
     assert diagnostics["entry"]["options"][CONF_TRAKT_CLIENT_ID] == "**REDACTED**"
-    assert diagnostics["timelines"] == {}
+    assert list(diagnostics["timelines"]) == ["marvel"]
+    assert CLIENT_ID not in json.dumps(diagnostics)

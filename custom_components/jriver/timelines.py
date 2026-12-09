@@ -12,6 +12,8 @@ import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+import hashlib
+import json
 import logging
 from typing import Any
 
@@ -56,7 +58,7 @@ ERROR_UNREACHABLE = "unreachable"
 _JRIVER_ERRORS = (InvalidAuthError, *TRANSIENT_ERRORS)
 
 
-def _store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, dict[str, Any]]]:
+def _store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
     """Return where an entry's timelines are kept."""
     return Store(hass, STORE_VERSION, f"{DOMAIN}.timelines.{entry_id}")
 
@@ -162,6 +164,8 @@ class Timelines:
         self._store = _store(hass, entry_id)
         # per timeline id: items, playlist_id, keys, synced
         self._data: dict[str, dict[str, Any]] = {}
+        # the settings the last sync ran with, as _settings_hash gives them
+        self._synced_settings: str | None = None
         # per timeline id, from the last match against the library
         self._matched: dict[str, int] = {}
         self._missing: dict[str, list[str]] = {}
@@ -180,13 +184,33 @@ class Timelines:
                 return config
         raise KeyError(timeline_id)
 
+    def _settings_hash(self) -> str:
+        """Fingerprint the timelines and whether there's a client ID, not the ID itself."""
+        settings = {
+            "timelines": [[c.id, c.name, c.user, c.slug] for c in self.configs],
+            "client_id": self._client is not None,
+        }
+        return hashlib.sha256(json.dumps(settings).encode()).hexdigest()
+
     async def async_load(self) -> None:
-        """Read what the last syncs stored."""
+        """Read what the last syncs stored: {"settings": hash, "timelines": {id: ...}}."""
         stored = await self._store.async_load()
-        self._data = stored if isinstance(stored, dict) else {}
+        if not isinstance(stored, dict) or not isinstance(stored.get("timelines"), dict):
+            stored = {}
+        self._data = stored.get("timelines", {})
+        self._synced_settings = stored.get("settings")
 
     def sync_due(self, now: datetime) -> bool:
-        """Return True if a timeline has nothing stored or its last sync is over a day old."""
+        """Return True if the timelines should be fetched again now.
+
+        That's when a timeline has nothing stored or its last sync is over a day old, when
+        the settings changed since the last sync, or when a Trakt repair issue is open.
+        """
+        if self._synced_settings != self._settings_hash():
+            return True
+        issues = ir.async_get(self._hass)
+        if any(issues.async_get_issue(DOMAIN, issue) for issue in _issue_ids(self._entry_id)):
+            return True
         for config in self.configs:
             synced = self.synced_at(config.id)
             if synced is None or now - synced > timedelta(hours=TIMELINE_SYNC_HOURS):
@@ -266,7 +290,10 @@ class Timelines:
                 _LOGGER.debug("Can't read the movies before a sync: %s", err)
             results = [await self._sync_one(self._client, c) for c in self.configs]
             self._data = {c.id: self._data[c.id] for c in self.configs if c.id in self._data}
-            await self._store.async_save(self._data)
+            self._synced_settings = self._settings_hash()
+            await self._store.async_save(
+                {"settings": self._synced_settings, "timelines": self._data}
+            )
         self._update_issues(results)
         self._notify()
         return results
@@ -328,6 +355,13 @@ class Timelines:
         if playlist_id is not None and stored.get("keys") == keys:
             return PLAYLIST_UNCHANGED
         path = f"{TIMELINE_PLAYLIST_GROUP}\\{config.name}"
+        if not keys and stored.get("keys"):
+            # No movie matched, though some did before: more likely a library that's
+            # empty or wrong for now than movies all gone. The playlist is left as it is,
+            # reported as unchanged, and the stored keys stay, so a later sync compares
+            # with what the playlist really holds.
+            _LOGGER.warning("No movies matched for %s; leaving the playlist alone", path)
+            return PLAYLIST_UNCHANGED
         try:
             if playlist_id is None or not await self._server.clear_stored_playlist(playlist_id):
                 new_id = await self._server.create_playlist(path)
@@ -348,7 +382,7 @@ class Timelines:
     @callback
     def _update_issues(self, results: list[dict[str, Any]]) -> None:
         """Raise or clear the repair issues for Trakt errors."""
-        auth = f"trakt_auth_{self._entry_id}"
+        auth, unreachable = _issue_ids(self._entry_id)
         if any(r["error"] == ERROR_AUTH for r in results):
             ir.async_create_issue(
                 self._hass,
@@ -361,7 +395,6 @@ class Timelines:
         else:
             ir.async_delete_issue(self._hass, DOMAIN, auth)
 
-        unreachable = f"trakt_unreachable_{self._entry_id}"
         names = [
             r["name"] for r in results if r["error"] in (ERROR_UNREACHABLE, ERROR_NOT_FOUND)
         ]
@@ -394,8 +427,19 @@ class Timelines:
         }
 
 
+def _issue_ids(entry_id: str) -> tuple[str, str]:
+    """Return the ids of an entry's two Trakt repair issues: auth, then unreachable."""
+    return f"trakt_auth_{entry_id}", f"trakt_unreachable_{entry_id}"
+
+
+@callback
+def async_clear_issues(hass: HomeAssistant, entry_id: str) -> None:
+    """Drop an entry's Trakt repair issues."""
+    for issue in _issue_ids(entry_id):
+        ir.async_delete_issue(hass, DOMAIN, issue)
+
+
 async def async_remove_timelines(hass: HomeAssistant, entry_id: str) -> None:
     """Drop an entry's repair issues and what its syncs stored, as it is removed."""
-    ir.async_delete_issue(hass, DOMAIN, f"trakt_auth_{entry_id}")
-    ir.async_delete_issue(hass, DOMAIN, f"trakt_unreachable_{entry_id}")
+    async_clear_issues(hass, entry_id)
     await _store(hass, entry_id).async_remove()

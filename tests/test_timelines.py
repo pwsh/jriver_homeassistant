@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 from datetime import timedelta
 import json
+import logging
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock
@@ -51,6 +52,7 @@ NO_TMDB = next(i["movie"] for i in MOVIE_ITEMS if i["movie"]["ids"]["tmdb"] is N
 KEY_FIRST, KEY_SECOND, KEY_THIRD = 501, 502, 503
 # JRiver holds FIRST and THIRD only
 MISSING = len(MOVIE_ITEMS) - 2
+CLIENT_ID = "trakt-id-7f3a91"
 
 
 def jriver_movie(key: int, title: str, tmdb: int | None) -> dict:
@@ -539,3 +541,102 @@ async def test_sensor_lists_what_is_missing(
     second = next(i for i in ITEMS if i["type"] == "movie" and i["movie"]["ids"]["tmdb"] == SECOND)
     await sync(hass, aioclient_mock, json=[i for i in ITEMS if i is not second])
     assert hass.states.get(entity_id).state == str(MISSING - 1)
+
+
+def issue(hass: HomeAssistant, kind: str, entry: MockConfigEntry) -> ir.IssueEntry | None:
+    """Return the entry's trakt_auth or trakt_unreachable issue, if open."""
+    return ir.async_get(hass).async_get_issue(DOMAIN, f"trakt_{kind}_{entry.entry_id}")
+
+
+async def change_options(hass: HomeAssistant, entry: MockConfigEntry, **options: Any) -> None:
+    """Change the options, which reloads the entry, and wait for what it starts."""
+    hass.config_entries.async_update_entry(entry, options={**entry.options, **options})
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
+async def test_removing_the_client_id_clears_the_issues(
+    hass: HomeAssistant, timelines_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """With no ID nothing syncs, so nothing is left to clear the issues later."""
+    await sync(hass, aioclient_mock, status=401)
+    assert issue(hass, "auth", timelines_entry)
+    await change_options(hass, timelines_entry, **{CONF_TRAKT_CLIENT_ID: ""})
+    assert issue(hass, "auth", timelines_entry) is None
+    assert issue(hass, "unreachable", timelines_entry) is None
+
+
+async def test_removing_every_timeline_clears_the_issues(
+    hass: HomeAssistant, timelines_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """No timelines, no issues."""
+    await sync(hass, aioclient_mock, status=502)
+    assert issue(hass, "unreachable", timelines_entry)
+    await change_options(hass, timelines_entry, **{CONF_TIMELINES: []})
+    assert issue(hass, "unreachable", timelines_entry) is None
+
+
+async def test_a_corrected_client_id_syncs_at_once(
+    hass: HomeAssistant, timelines_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """An open auth issue makes a sync due on start, within the day too."""
+    await sync(hass, aioclient_mock, status=401)
+    assert issue(hass, "auth", timelines_entry)
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(URL, json=ITEMS)
+    await change_options(hass, timelines_entry, **{CONF_TRAKT_CLIENT_ID: "NEW"})
+    assert aioclient_mock.call_count == 1
+    assert aioclient_mock.mock_calls[0][3]["trakt-api-key"] == "NEW"
+    assert issue(hass, "auth", timelines_entry) is None
+
+
+async def test_changed_timelines_sync_at_once(
+    hass: HomeAssistant, timelines_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """A timeline pointed at another list is fetched on the reload, within the day too."""
+    aioclient_mock.clear_requests()
+    aioclient_mock.get("https://api.trakt.tv/users/a/lists/b/items", json=swapped())
+    await change_options(hass, timelines_entry, **{CONF_TIMELINES: ["Marvel = a/b"]})
+    assert aioclient_mock.call_count == 1
+    t = timelines_entry.runtime_data.timelines
+    assert [m.tmdb_id for m in await t.movies_of("marvel")] == [THIRD, FIRST]
+
+
+async def test_no_match_leaves_a_filled_playlist_alone(
+    hass: HomeAssistant,
+    timelines_entry: MockConfigEntry,
+    mock_media_server: FakeMediaServer,
+    aioclient_mock: AiohttpClientMocker,
+) -> None:
+    """An empty or wrong library can't wipe the playlist."""
+    mock_media_server.search_results = []
+    timelines_entry.runtime_data.movies.invalidate()
+    result = await sync(hass, aioclient_mock, json=swapped())
+    assert result["playlist"] == "unchanged"
+    assert result["matched"] == 0
+    assert mock_media_server.playlists_made == {PLAYLIST: [KEY_FIRST, KEY_THIRD]}
+    assert mock_media_server.calls_to("clear_stored_playlist") == []
+
+    # with the library back, the new order is written
+    mock_media_server.search_results = [
+        jriver_movie(KEY_FIRST, FIRST_TITLE, FIRST),
+        jriver_movie(KEY_THIRD, THIRD_TITLE, THIRD),
+    ]
+    timelines_entry.runtime_data.movies.invalidate()
+    result = await sync(hass, aioclient_mock, json=swapped())
+    assert result["playlist"] == "written"
+    assert mock_media_server.playlists_made == {PLAYLIST: [KEY_THIRD, KEY_FIRST]}
+
+
+async def test_the_client_id_is_never_logged(
+    hass: HomeAssistant,
+    jriver_movies: FakeMediaServer,
+    aioclient_mock: AiohttpClientMocker,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Not even when Trakt refuses it."""
+    caplog.set_level(logging.DEBUG)
+    await setup_timelines(hass, aioclient_mock, **{CONF_TRAKT_CLIENT_ID: CLIENT_ID})
+    result = await sync(hass, aioclient_mock, status=401)
+    assert result["error"] == "auth"
+    assert "Trakt refused" in caplog.text
+    assert CLIENT_ID not in caplog.text

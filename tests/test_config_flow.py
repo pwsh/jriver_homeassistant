@@ -454,6 +454,38 @@ async def test_options_timelines_needs_a_client_id(
     assert result["errors"] == {"base": "no_trakt_client_id"}
 
 
+async def test_options_untouched_suggestions_need_no_client_id(
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    mock_media_server,
+    aioclient_mock: AiohttpClientMocker,
+) -> None:
+    """The suggested lines, left as they are with no ID, save no timelines."""
+    with patch(TARGET, _loader(mock_media_server)):
+        result = await _to_timelines(hass, init_integration)
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"], {CONF_TIMELINES: list(SUGGESTED_TIMELINES)}
+        )
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert CONF_TIMELINES not in init_integration.options
+    assert init_integration.runtime_data.timelines.configs == []
+    assert aioclient_mock.call_count == 0
+
+
+async def test_options_edited_suggestions_need_a_client_id(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server
+) -> None:
+    """Once the suggested lines are changed, they need an ID."""
+    with patch(TARGET, _loader(mock_media_server)):
+        result = await _to_timelines(hass, init_integration)
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"], {CONF_TIMELINES: list(SUGGESTED_TIMELINES[:2])}
+        )
+    assert result["step_id"] == "timelines"
+    assert result["errors"] == {"base": "no_trakt_client_id"}
+
+
 async def test_options_timelines_may_be_empty(
     hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server
 ) -> None:

@@ -778,11 +778,17 @@ class JRiverOptionsFlowHandler(OptionsFlow):
                 errors["base"] = "invalid_timelines"
                 placeholders["error"] = str(err)
             else:
-                if configs and not client_id:
+                untouched = stored is None and lines == list(SUGGESTED_TIMELINES)
+                if configs and not client_id and not untouched:
                     errors["base"] = "no_trakt_client_id"
                 else:
                     self._options[CONF_TRAKT_CLIENT_ID] = client_id
-                    self._options[CONF_TIMELINES] = lines
+                    if configs and not client_id:
+                        # the suggestions, untouched, with no ID: no timelines yet, and
+                        # nothing saved, so the suggestions are offered again next time
+                        self._options.pop(CONF_TIMELINES, None)
+                    else:
+                        self._options[CONF_TIMELINES] = lines
                     return self.async_create_entry(title="", data=self._options)
 
         return self.async_show_form(

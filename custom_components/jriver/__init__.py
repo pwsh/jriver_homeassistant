@@ -61,7 +61,12 @@ from .models import JRiverConfigEntry, JRiverRuntimeData
 from .movies import MovieLibrary
 from .posters import BackdropCache, JRiverBackdropView, JRiverPosterView, PosterCache
 from .services import async_register_services
-from .timelines import Timelines, async_remove_timelines, configs_from_options
+from .timelines import (
+    Timelines,
+    async_clear_issues,
+    async_remove_timelines,
+    configs_from_options,
+)
 from .trakt import TraktClient
 
 _LOGGER = logging.getLogger(__name__)
@@ -220,7 +225,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: JRiverConfigEntry) -> bo
         entry.async_create_background_task(
             hass, _async_start_timelines(hass, entry), "jriver timelines start"
         )
-    if timelines.configs and timelines.can_sync:
+    if not (timelines.configs and timelines.can_sync):
+        # nothing will sync, so nothing would clear them
+        async_clear_issues(hass, entry.entry_id)
+    else:
 
         @callback
         def _daily_sync(_now: datetime) -> None:
