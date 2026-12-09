@@ -167,6 +167,9 @@
     },
     "no_trakt_client_id": {
       "message": "Defina primeiro um ID de cliente do Trakt nas opções da integração."
+    },
+    "unknown_timeline": {
+      "message": "Não existe nenhuma linha temporal com o id {id}."
     }
   },
   "options": {
@@ -512,6 +515,54 @@
           "description": "Um leitor multimédia JRiver pertencente ao servidor."
         }
       }
+    },
+    "list_timelines": {
+      "description": "Devolve cada linha temporal com quantos dos seus filmes foram vistos, quando um foi visto pela última vez e o próximo a ver. As vistas mais recentemente aparecem primeiro.",
+      "fields": {
+        "entity_id": {
+          "description": "Um leitor multimédia JRiver pertencente ao servidor.",
+          "name": "Entidade"
+        },
+        "poster_height": {
+          "description": "A altura da caixa onde cada cartaz tem de caber, em píxeis.",
+          "name": "Altura do cartaz"
+        },
+        "poster_width": {
+          "description": "A largura da caixa onde cada cartaz tem de caber, em píxeis.",
+          "name": "Largura do cartaz"
+        }
+      },
+      "name": "Listar linhas temporais"
+    },
+    "list_timeline": {
+      "description": "Devolve uma página dos filmes de uma linha temporal pela ordem da história, cada um marcado como visto ou não, e onde está o próximo a ver.",
+      "fields": {
+        "entity_id": {
+          "description": "Um leitor multimédia JRiver pertencente ao servidor.",
+          "name": "Entidade"
+        },
+        "id": {
+          "description": "O id da linha temporal, tal como listar linhas temporais o dá.",
+          "name": "Linha temporal"
+        },
+        "limit": {
+          "description": "O número máximo de filmes a devolver.",
+          "name": "Limite"
+        },
+        "offset": {
+          "description": "O número de filmes a ignorar.",
+          "name": "Deslocamento"
+        },
+        "poster_height": {
+          "description": "A altura da caixa onde cada cartaz tem de caber, em píxeis.",
+          "name": "Altura do cartaz"
+        },
+        "poster_width": {
+          "description": "A largura da caixa onde cada cartaz tem de caber, em píxeis.",
+          "name": "Largura do cartaz"
+        }
+      },
+      "name": "Listar os filmes de uma linha temporal"
     }
   },
   "issues": {

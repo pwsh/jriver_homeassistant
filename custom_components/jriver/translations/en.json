@@ -162,6 +162,9 @@
     "unknown_key": {
       "message": "JRiver has no file with the key {key}."
     },
+    "unknown_timeline": {
+      "message": "There's no timeline with the id {id}."
+    },
     "unsupported": {
       "message": "This version of Media Center does not support {action}."
     },
@@ -388,6 +391,54 @@
         }
       },
       "name": "List movies"
+    },
+    "list_timeline": {
+      "description": "Returns one page of a timeline's movies in story order, each marked watched or not, and where the next one to watch is.",
+      "fields": {
+        "entity_id": {
+          "description": "A JRiver media player belonging to the server.",
+          "name": "Entity"
+        },
+        "id": {
+          "description": "The timeline's id, as list timelines gives it.",
+          "name": "Timeline"
+        },
+        "limit": {
+          "description": "The maximum number of movies to return.",
+          "name": "Limit"
+        },
+        "offset": {
+          "description": "The number of movies to skip.",
+          "name": "Offset"
+        },
+        "poster_height": {
+          "description": "The height of the box each poster must fit in, in pixels.",
+          "name": "Poster height"
+        },
+        "poster_width": {
+          "description": "The width of the box each poster must fit in, in pixels.",
+          "name": "Poster width"
+        }
+      },
+      "name": "List a timeline's movies"
+    },
+    "list_timelines": {
+      "description": "Returns each timeline with how many of its movies are watched, when one was last watched, and the next one to watch. The most recently watched come first.",
+      "fields": {
+        "entity_id": {
+          "description": "A JRiver media player belonging to the server.",
+          "name": "Entity"
+        },
+        "poster_height": {
+          "description": "The height of the box each poster must fit in, in pixels.",
+          "name": "Poster height"
+        },
+        "poster_width": {
+          "description": "The width of the box each poster must fit in, in pixels.",
+          "name": "Poster width"
+        }
+      },
+      "name": "List timelines"
     },
     "load_dsp_preset": {
       "description": "Loads a DSP preset by name.",

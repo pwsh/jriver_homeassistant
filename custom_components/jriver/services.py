@@ -25,6 +25,7 @@ from homeassistant.helpers import (
     entity_registry as er,
 )
 from homeassistant.helpers.typing import VolDictType
+from homeassistant.util import dt as dt_util
 
 from .const import (
     ATTR_BACKDROP_HEIGHT,
@@ -33,6 +34,7 @@ from .const import (
     ATTR_DELTA,
     ATTR_FIELDS,
     ATTR_GENRE,
+    ATTR_ID,
     ATTR_JUMP_TO,
     ATTR_KEY,
     ATTR_LIMIT,
@@ -66,10 +68,13 @@ from .const import (
     SERVICE_GET_PLAYLIST,
     SERVICE_LIST_GENRES,
     SERVICE_LIST_MOVIES,
+    SERVICE_LIST_TIMELINE,
+    SERVICE_LIST_TIMELINES,
     SERVICE_SEARCH,
     SERVICE_SEND_MAGIC_PACKET,
     SERVICE_SYNC_TIMELINES,
     SERVICE_WAKE,
+    TIMELINE_MAX_AGE,
     WOL_DOMAIN,
 )
 from .coordinator import TRANSIENT_ERRORS
@@ -82,6 +87,7 @@ from .movies import (
     Movie,
     has_artwork,
     is_watched,
+    last_watched,
     parse_copy,
     parse_description,
     parse_genres,
@@ -202,6 +208,25 @@ GET_MOVIE_SCHEMA = vol.Schema(
 )
 LIST_GENRES_SCHEMA = vol.Schema({vol.Required(ATTR_ENTITY_ID): cv.entity_id})
 SYNC_TIMELINES_SCHEMA = vol.Schema({vol.Required(ATTR_ENTITY_ID): cv.entity_id})
+LIST_TIMELINES_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_ENTITY_ID): cv.entity_id,
+        vol.Optional(ATTR_POSTER_WIDTH, default=96): POSTER_SIZE,
+        vol.Optional(ATTR_POSTER_HEIGHT, default=144): POSTER_SIZE,
+    }
+)
+LIST_TIMELINE_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_ENTITY_ID): cv.entity_id,
+        vol.Required(ATTR_ID): cv.string,
+        vol.Optional(ATTR_OFFSET, default=0): vol.All(vol.Coerce(int), vol.Range(min=0)),
+        vol.Optional(ATTR_LIMIT, default=6): vol.All(
+            vol.Coerce(int), vol.Range(min=1, max=MAX_MOVIES_PER_PAGE)
+        ),
+        vol.Optional(ATTR_POSTER_WIDTH, default=48): POSTER_SIZE,
+        vol.Optional(ATTR_POSTER_HEIGHT, default=72): POSTER_SIZE,
+    }
+)
 
 
 def _loaded_entry(hass: HomeAssistant, entry_id: str | None) -> JRiverConfigEntry | None:
@@ -459,6 +484,87 @@ async def _async_sync_timelines(call: ServiceCall) -> ServiceResponse:
     return {"timelines": await timelines.async_sync()}
 
 
+def _timeline_movie(call: ServiceCall, entry: JRiverConfigEntry, movie: Movie) -> dict:
+    """Describe a movie of a timeline, with its poster at the asked size."""
+    size = (call.data[ATTR_POSTER_WIDTH], call.data[ATTR_POSTER_HEIGHT])
+    return {
+        "key": str(movie.key),
+        "title": movie.title,
+        "year": movie.year,
+        "poster": async_poster_url(call.hass, entry.entry_id, movie.poster_key, *size)
+        if movie.poster_key is not None
+        else None,
+        "resume_seconds": resume_seconds(movie),
+    }
+
+
+async def _async_list_timelines(call: ServiceCall) -> ServiceResponse:
+    """Return each timeline: how much is watched, when it was last, and what's next.
+
+    The most recently watched come first; those never watched follow, in the order
+    they're configured.
+    """
+    entry = _reachable_entry(call)
+    timelines = entry.runtime_data.timelines
+    rows: list[tuple[float | None, dict]] = []
+    with _client_errors(SERVICE_LIST_TIMELINES):
+        await entry.runtime_data.movies.refresh(TIMELINE_MAX_AGE)
+        for config in timelines.configs:
+            movies = await timelines.movies_of(config.id)
+            newest = max((t for m in movies if (t := last_watched(m)) is not None), default=None)
+            upcoming = next((m for m in movies if not is_watched(m)), None)
+            rows.append(
+                (
+                    newest,
+                    {
+                        "id": config.id,
+                        "name": config.name,
+                        "total": len(movies),
+                        "watched": sum(is_watched(m) for m in movies),
+                        "last_watched": dt_util.as_local(
+                            dt_util.utc_from_timestamp(newest)
+                        ).isoformat()
+                        if newest is not None
+                        else None,
+                        "next": _timeline_movie(call, entry, upcoming) if upcoming else None,
+                    },
+                )
+            )
+    # a stable sort keeps the configured order among those never watched
+    rows.sort(key=lambda row: (row[0] is None, -(row[0] or 0)))
+    return {"timelines": [row for _, row in rows]}
+
+
+async def _async_list_timeline(call: ServiceCall) -> ServiceResponse:
+    """Return one page of a timeline's movies in story order, and where the next one is."""
+    entry = _reachable_entry(call)
+    timelines = entry.runtime_data.timelines
+    timeline_id = call.data[ATTR_ID]
+    config = next((c for c in timelines.configs if c.id == timeline_id), None)
+    if config is None:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="unknown_timeline",
+            translation_placeholders={"id": timeline_id},
+        )
+    with _client_errors(SERVICE_LIST_TIMELINE):
+        await entry.runtime_data.movies.refresh(TIMELINE_MAX_AGE)
+        movies = await timelines.movies_of(config.id)
+    offset = call.data[ATTR_OFFSET]
+    limit = call.data[ATTR_LIMIT]
+    return {
+        "id": config.id,
+        "name": config.name,
+        "total": len(movies),
+        "offset": offset,
+        "next_index": next((i for i, m in enumerate(movies) if not is_watched(m)), None),
+        "items": [
+            {**_timeline_movie(call, entry, movie), "watched": is_watched(movie)}
+            for movie in movies[offset : offset + limit]
+        ],
+    }
+
+
 @callback
 def async_register_services(hass: HomeAssistant) -> None:
     """Register the domain level services, once per HA start."""
@@ -507,4 +613,18 @@ def async_register_services(hass: HomeAssistant) -> None:
         _async_sync_timelines,
         schema=SYNC_TIMELINES_SCHEMA,
         supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_LIST_TIMELINES,
+        _async_list_timelines,
+        schema=LIST_TIMELINES_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_LIST_TIMELINE,
+        _async_list_timeline,
+        schema=LIST_TIMELINE_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
     )

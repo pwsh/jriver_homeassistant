@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import copy
-from datetime import timedelta
+from datetime import datetime, timedelta
 import json
 import logging
 from pathlib import Path
@@ -17,19 +17,22 @@ from pytest_homeassistant_custom_component.common import (
     async_fire_time_changed,
 )
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
+import voluptuous as vol
 
 from custom_components.jriver.const import (
     CONF_TIMELINES,
     CONF_TRAKT_CLIENT_ID,
     DOMAIN,
     KIND_TIMELINES,
+    SERVICE_LIST_TIMELINE,
+    SERVICE_LIST_TIMELINES,
     SERVICE_SYNC_TIMELINES,
 )
-from custom_components.jriver.mcws import MediaServerError
+from custom_components.jriver.mcws import CannotConnectError, MediaServerError
 from custom_components.jriver.timelines import TimelineConfig, parse_timelines
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.util import dt as dt_util
 
@@ -47,6 +50,7 @@ MOVIE_ITEMS = sorted((i for i in ITEMS if i["type"] == "movie"), key=lambda i: i
 MOVIES = [i["movie"] for i in MOVIE_ITEMS if i["movie"]["ids"]["tmdb"]]
 FIRST, SECOND, THIRD = (m["ids"]["tmdb"] for m in MOVIES[:3])
 FIRST_TITLE, THIRD_TITLE = MOVIES[0]["title"], MOVIES[2]["title"]
+FIRST_YEAR, THIRD_YEAR = MOVIES[0]["year"], MOVIES[2]["year"]
 SECOND_TITLE, SECOND_YEAR = MOVIES[1]["title"], MOVIES[1]["year"]
 NO_TMDB = next(i["movie"] for i in MOVIE_ITEMS if i["movie"]["ids"]["tmdb"] is None)
 KEY_FIRST, KEY_SECOND, KEY_THIRD = 501, 502, 503
@@ -94,12 +98,20 @@ async def sync(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, **reply
 
 
 async def setup_timelines(
-    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, **options: Any
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+    lines: list[str] = LINES,
+    items_by_url: dict[str, list[dict]] | None = None,
+    **options: Any,
 ) -> MockConfigEntry:
-    """Set up an entry with the Marvel timeline and wait for the first sync."""
-    aioclient_mock.get(URL, json=ITEMS)
+    """Set up an entry with these timelines and wait for the first sync.
+
+    Trakt gives each URL its items; the Marvel list is there unless replaced.
+    """
+    for url, items in {URL: ITEMS, **(items_by_url or {})}.items():
+        aioclient_mock.get(url, json=items)
     entry = build_entry(
-        options={CONF_TRAKT_CLIENT_ID: "ID", CONF_TIMELINES: LINES, **options}
+        options={CONF_TRAKT_CLIENT_ID: "ID", CONF_TIMELINES: lines, **options}
     )
     await setup_integration(hass, entry)
     await hass.async_block_till_done(wait_background_tasks=True)
@@ -640,3 +652,408 @@ async def test_the_client_id_is_never_logged(
     assert result["error"] == "auth"
     assert "Trakt refused" in caplog.text
     assert CLIENT_ID not in caplog.text
+
+
+# -- list_timelines and list_timeline ------------------------------------------------
+
+STAR_WARS_URL = "https://api.trakt.tv/users/a/lists/star-wars/items"
+STAR_WARS_LINE = "Star Wars = a/star-wars"
+# Star Wars, in story order: tmdb, title, year, and the key JRiver gives it
+STAR_WARS = [
+    (1893, "Star Wars: Episode I - The Phantom Menace", 1999, 601),
+    (1894, "Star Wars: Episode II - Attack of the Clones", 2002, 602),
+    (1895, "Star Wars: Episode III - Revenge of the Sith", 2005, 603),
+]
+KEY_SW1, KEY_SW2, KEY_SW3 = (key for *_, key in STAR_WARS)
+
+
+def trakt_items(movies: list[tuple[int, str, int]]) -> list[dict]:
+    """Build a Trakt list of movies, ranked in the order given."""
+    return [
+        {
+            "rank": rank,
+            "id": 1000 + rank,
+            "listed_at": "2026-01-01T00:00:00.000Z",
+            "notes": None,
+            "type": "movie",
+            "movie": {"title": title, "year": year, "ids": {"trakt": tmdb, "tmdb": tmdb}},
+        }
+        for rank, (tmdb, title, year) in enumerate(movies, 1)
+    ]
+
+
+STAR_WARS_ITEMS = trakt_items([(tmdb, title, year) for tmdb, title, year, _ in STAR_WARS])
+
+
+def local(*args: int) -> datetime:
+    """Return a time in Home Assistant's time zone."""
+    return datetime(*args, tzinfo=dt_util.get_default_time_zone())
+
+
+def played(
+    plays: int = 1,
+    at: datetime | None = None,
+    bookmark_s: int | None = None,
+    duration_s: int | None = 7200,
+) -> dict:
+    """Return a movie file's play state, as Files/Search gives it."""
+    return {
+        "Number Plays": plays or None,
+        "Last Played": int(at.timestamp()) if at else None,
+        "Bookmark": str(bookmark_s * 1000) if bookmark_s is not None else None,
+        "Duration": duration_s,
+    }
+
+
+def library_movie(key: int, title: str, year: int, tmdb: int, **state: Any) -> dict:
+    """Build a movie file with a poster, a year and a play state."""
+    return {
+        **jriver_movie(key, title, tmdb),
+        "Date (year)": year,
+        "Image File": "poster.jpg",
+        **played(**{"plays": 0, **state}),
+    }
+
+
+def set_play_state(entry: MockConfigEntry, server: FakeMediaServer, key: int, **state: Any) -> None:
+    """Change a file's play state, as JRiver would, and have the library read it again."""
+    file = next(f for f in server.search_results if f["Key"] == key)
+    file.update(played(**state))
+    entry.runtime_data.movies.invalidate()
+
+
+@pytest.fixture
+async def two_timelines(
+    hass: HomeAssistant, mock_media_server: FakeMediaServer, aioclient_mock: AiohttpClientMocker
+) -> MockConfigEntry:
+    """Marvel, of which FIRST is watched, and Star Wars, all in JRiver and none watched."""
+    mock_media_server.search_results = [
+        library_movie(
+            KEY_FIRST, FIRST_TITLE, FIRST_YEAR, FIRST, plays=1, at=local(2026, 10, 3, 20, 0)
+        ),
+        library_movie(KEY_THIRD, THIRD_TITLE, THIRD_YEAR, THIRD),
+        *(library_movie(key, title, year, tmdb) for tmdb, title, year, key in STAR_WARS),
+    ]
+    return await setup_timelines(
+        hass, aioclient_mock, [*LINES, STAR_WARS_LINE], {STAR_WARS_URL: STAR_WARS_ITEMS}
+    )
+
+
+def by_id(response: dict) -> dict[str, dict]:
+    """Index list_timelines' reply by timeline id."""
+    return {t["id"]: t for t in response["timelines"]}
+
+
+async def test_list_timelines_counts_and_names_the_next(
+    hass: HomeAssistant, two_timelines: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """Marvel: FIRST played 2026-10-03T20:00 local, THIRD unplayed. Star Wars: nothing played."""
+    response = await call(hass, SERVICE_LIST_TIMELINES)
+    marvel, star_wars = response["timelines"]
+    assert (marvel["id"], marvel["name"], marvel["total"], marvel["watched"]) == (
+        "marvel",
+        "Marvel",
+        2,
+        1,
+    )
+    assert marvel["last_watched"].startswith("2026-10-03T20:00")
+    assert marvel["next"] == {
+        "key": str(KEY_THIRD),
+        "title": THIRD_TITLE,
+        "year": THIRD_YEAR,
+        "poster": marvel["next"]["poster"],
+        "resume_seconds": None,
+    }
+    assert "/96x144" in marvel["next"]["poster"]
+    assert (star_wars["watched"], star_wars["last_watched"]) == (0, None)
+    assert (star_wars["id"], star_wars["name"], star_wars["total"]) == ("star_wars", "Star Wars", 3)
+    assert star_wars["next"]["key"] == str(KEY_SW1)
+
+
+async def test_list_timelines_takes_a_poster_size(
+    hass: HomeAssistant, two_timelines: MockConfigEntry
+) -> None:
+    """The poster box may be given, as text too."""
+    response = await call(hass, SERVICE_LIST_TIMELINES, poster_width="60", poster_height=90)
+    assert "/60x90" in by_id(response)["marvel"]["next"]["poster"]
+
+
+async def test_most_recently_watched_first_then_config_order(
+    hass: HomeAssistant, mock_media_server: FakeMediaServer, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """The newest play leads; timelines never watched follow in the order configured."""
+    alien_url = "https://api.trakt.tv/users/a/lists/alien/items"
+    mock_media_server.search_results = [
+        library_movie(
+            KEY_FIRST, FIRST_TITLE, FIRST_YEAR, FIRST, plays=1, at=local(2026, 10, 3, 20, 0)
+        ),
+        library_movie(KEY_THIRD, THIRD_TITLE, THIRD_YEAR, THIRD),
+        *(library_movie(key, title, year, tmdb) for tmdb, title, year, key in STAR_WARS),
+        library_movie(701, "Alien", 1979, 348),
+    ]
+    entry = await setup_timelines(
+        hass,
+        aioclient_mock,
+        [*LINES, STAR_WARS_LINE, "Alien = a/alien"],
+        {STAR_WARS_URL: STAR_WARS_ITEMS, alien_url: trakt_items([(348, "Alien", 1979)])},
+    )
+    response = await call(hass, SERVICE_LIST_TIMELINES)
+    assert [t["id"] for t in response["timelines"]] == ["marvel", "star_wars", "alien"]
+
+    set_play_state(entry, mock_media_server, KEY_SW2, at=local(2026, 11, 1, 21, 0))
+    response = await call(hass, SERVICE_LIST_TIMELINES)
+    assert [t["id"] for t in response["timelines"]] == ["star_wars", "marvel", "alien"]
+    assert by_id(response)["star_wars"]["last_watched"].startswith("2026-11-01T21:00")
+
+
+async def test_a_skipped_movie_is_next_again(
+    hass: HomeAssistant, two_timelines: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """The first unwatched movie in story order is next, even before a watched one."""
+    set_play_state(two_timelines, mock_media_server, KEY_FIRST, plays=0)
+    set_play_state(two_timelines, mock_media_server, KEY_THIRD, at=local(2026, 10, 4, 20, 0))
+    marvel = by_id(await call(hass, SERVICE_LIST_TIMELINES))["marvel"]
+    assert marvel["next"]["key"] == str(KEY_FIRST)
+    assert marvel["watched"] == 1
+
+
+async def test_a_half_watched_movie_stays_next_with_its_resume_point(
+    hass: HomeAssistant, two_timelines: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """A movie stopped part way is not watched, and says where it resumes."""
+    set_play_state(
+        two_timelines,
+        mock_media_server,
+        KEY_THIRD,
+        plays=0,
+        at=local(2026, 10, 4, 20, 0),
+        bookmark_s=3720,
+    )
+    marvel = by_id(await call(hass, SERVICE_LIST_TIMELINES))["marvel"]
+    assert marvel["next"]["key"] == str(KEY_THIRD)
+    assert marvel["next"]["resume_seconds"] == 3720
+    assert marvel["watched"] == 1
+
+
+async def test_a_finished_timeline_has_no_next(
+    hass: HomeAssistant, two_timelines: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """Every movie watched: nothing is next."""
+    set_play_state(two_timelines, mock_media_server, KEY_THIRD, at=local(2026, 10, 4, 20, 0))
+    marvel = by_id(await call(hass, SERVICE_LIST_TIMELINES))["marvel"]
+    assert marvel["next"] is None
+    assert marvel["watched"] == marvel["total"] == 2
+    assert marvel["last_watched"].startswith("2026-10-04T20:00")
+
+
+async def test_a_timeline_with_nothing_in_jriver(
+    hass: HomeAssistant, two_timelines: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """A timeline none of whose movies JRiver has is listed, empty."""
+    mock_media_server.search_results = [
+        f for f in mock_media_server.search_results if f["Key"] not in (KEY_SW1, KEY_SW2, KEY_SW3)
+    ]
+    two_timelines.runtime_data.movies.invalidate()
+    star_wars = by_id(await call(hass, SERVICE_LIST_TIMELINES))["star_wars"]
+    assert star_wars == {
+        "id": "star_wars",
+        "name": "Star Wars",
+        "total": 0,
+        "watched": 0,
+        "last_watched": None,
+        "next": None,
+    }
+    response = await call(hass, SERVICE_LIST_TIMELINE, id="star_wars")
+    assert (response["total"], response["items"], response["next_index"]) == (0, [], None)
+
+
+async def test_a_play_shows_within_15_seconds(
+    hass: HomeAssistant,
+    two_timelines: MockConfigEntry,
+    mock_media_server: FakeMediaServer,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """The play state is read again once it's 15 seconds old."""
+    assert by_id(await call(hass, SERVICE_LIST_TIMELINES))["marvel"]["watched"] == 1
+    file = next(f for f in mock_media_server.search_results if f["Key"] == KEY_THIRD)
+    file.update(played(at=local(2026, 10, 4, 20, 0)))
+    freezer.tick(5)
+    assert by_id(await call(hass, SERVICE_LIST_TIMELINES))["marvel"]["watched"] == 1
+    freezer.tick(11)
+    assert by_id(await call(hass, SERVICE_LIST_TIMELINES))["marvel"]["watched"] == 2
+
+
+async def test_list_timeline_reads_play_state_within_15_seconds(
+    hass: HomeAssistant,
+    two_timelines: MockConfigEntry,
+    mock_media_server: FakeMediaServer,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """One timeline's page is as fresh as the overview."""
+
+    async def watched() -> list[bool]:
+        response = await call(hass, SERVICE_LIST_TIMELINE, id="marvel")
+        return [i["watched"] for i in response["items"]]
+
+    assert await watched() == [True, False]
+    file = next(f for f in mock_media_server.search_results if f["Key"] == KEY_THIRD)
+    file.update(played(at=local(2026, 10, 4, 20, 0)))
+    freezer.tick(5)
+    assert await watched() == [True, False]
+    freezer.tick(11)
+    assert await watched() == [True, True]
+
+
+async def test_seven_timelines_stay_small(
+    hass: HomeAssistant,
+    mock_media_server: FakeMediaServer,
+    aioclient_mock: AiohttpClientMocker,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The overview fits the panel's reply buffer, even with long titles and paths."""
+    monkeypatch.setattr(
+        "custom_components.jriver.services.async_poster_url", lambda *args: "/" + "p" * 359
+    )
+    lines, items_by_url, files = [], {}, []
+    for n in range(7):
+        title = f"{n} {'T' * 78}"
+        lines.append(f"Timeline {n} = a/t{n}")
+        items_by_url[f"https://api.trakt.tv/users/a/lists/t{n}/items"] = trakt_items(
+            [(900 + n, title, 2000 + n), (950 + n, title, 2000 + n)]
+        )
+        at = local(2026, 9, 1, 20, n)
+        files.append(library_movie(900 + n, title, 2000 + n, 900 + n, plays=1, at=at))
+        files.append(library_movie(950 + n, title, 2000 + n, 950 + n))
+    mock_media_server.search_results = files
+    await setup_timelines(hass, aioclient_mock, lines, items_by_url)
+    response = await call(hass, SERVICE_LIST_TIMELINES)
+    assert len(response["timelines"]) == 7
+    assert all(len(t["next"]["title"]) == 80 for t in response["timelines"])
+    assert all(len(t["next"]["poster"]) == 360 for t in response["timelines"])
+    assert len(json.dumps(response)) < 6000
+
+
+async def test_list_timeline_pages_in_story_order(
+    hass: HomeAssistant, two_timelines: MockConfigEntry
+) -> None:
+    """A page of the timeline's movies, each marked watched or not."""
+    response = await call(hass, SERVICE_LIST_TIMELINE, id="marvel")
+    assert (response["id"], response["name"], response["total"], response["offset"]) == (
+        "marvel",
+        "Marvel",
+        2,
+        0,
+    )
+    assert [(i["key"], i["watched"]) for i in response["items"]] == [
+        (str(KEY_FIRST), True),
+        (str(KEY_THIRD), False),
+    ]
+    first = response["items"][0]
+    assert (first["title"], first["year"], first["resume_seconds"]) == (
+        FIRST_TITLE,
+        FIRST_YEAR,
+        None,
+    )
+    assert "/48x72" in first["poster"]
+
+    # numbers may arrive as text
+    response = await call(
+        hass, SERVICE_LIST_TIMELINE, id="marvel", offset="1", limit="1", poster_width="64"
+    )
+    assert (response["total"], response["offset"]) == (2, 1)
+    assert [i["key"] for i in response["items"]] == [str(KEY_THIRD)]
+    assert "/64x72" in response["items"][0]["poster"]
+
+
+async def test_list_timeline_limit_is_bounded(
+    hass: HomeAssistant, two_timelines: MockConfigEntry
+) -> None:
+    """A page holds 1 to 24 movies."""
+    for limit in (0, 25):
+        with pytest.raises(vol.Invalid):
+            await call(hass, SERVICE_LIST_TIMELINE, id="marvel", limit=limit)
+
+
+async def test_list_timeline_says_where_next_is(
+    hass: HomeAssistant, two_timelines: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """next_index is the story position of the next movie, so a page can open on it."""
+    response = await call(hass, SERVICE_LIST_TIMELINE, id="marvel", offset=1)
+    assert response["next_index"] == 1
+    set_play_state(two_timelines, mock_media_server, KEY_THIRD, at=local(2026, 10, 4, 20, 0))
+    response = await call(hass, SERVICE_LIST_TIMELINE, id="marvel")
+    assert response["next_index"] is None
+
+
+async def test_list_timeline_with_an_unknown_id(
+    hass: HomeAssistant, two_timelines: MockConfigEntry
+) -> None:
+    """An id that isn't configured is the caller's mistake."""
+    with pytest.raises(ServiceValidationError) as err:
+        await call(hass, SERVICE_LIST_TIMELINE, id="nope")
+    assert err.value.translation_key == "unknown_timeline"
+    assert err.value.translation_placeholders == {"id": "nope"}
+
+
+@pytest.mark.parametrize(
+    ("service", "data"),
+    [(SERVICE_LIST_TIMELINES, {}), (SERVICE_LIST_TIMELINE, {"id": "marvel"})],
+)
+async def test_timelines_while_unreachable(
+    hass: HomeAssistant,
+    two_timelines: MockConfigEntry,
+    mock_media_server: FakeMediaServer,
+    service: str,
+    data: dict,
+) -> None:
+    """Like list_movies, nothing is answered from the cache while the PC is off."""
+    for name in ("alive", "get_zones", "get_playback_info"):
+        mock_media_server.fail[name] = CannotConnectError("refused")
+    await two_timelines.runtime_data.coordinator.async_refresh()
+    with pytest.raises(HomeAssistantError) as err:
+        await call(hass, service, **data)
+    assert err.value.translation_key == "server_unreachable"
+
+
+@pytest.mark.parametrize(
+    ("service", "data"),
+    [(SERVICE_LIST_TIMELINES, {}), (SERVICE_LIST_TIMELINE, {"id": "marvel"})],
+)
+async def test_timelines_when_the_library_cant_be_read(
+    hass: HomeAssistant,
+    two_timelines: MockConfigEntry,
+    mock_media_server: FakeMediaServer,
+    service: str,
+    data: dict,
+) -> None:
+    """A failed read is an error, not an empty timeline."""
+    mock_media_server.fail["search_files"] = CannotConnectError("refused")
+    two_timelines.runtime_data.movies.invalidate()
+    with pytest.raises(HomeAssistantError) as err:
+        await call(hass, service, **data)
+    assert err.value.translation_key == "command_failed"
+
+
+async def test_the_same_movie_in_two_timelines_is_watched_in_both(
+    hass: HomeAssistant, mock_media_server: FakeMediaServer, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """Play state belongs to the movie, not the timeline."""
+    avengers_url = "https://api.trakt.tv/users/a/lists/avengers/items"
+    mock_media_server.search_results = [
+        library_movie(
+            KEY_FIRST, FIRST_TITLE, FIRST_YEAR, FIRST, plays=1, at=local(2026, 10, 3, 20, 0)
+        ),
+        library_movie(KEY_THIRD, THIRD_TITLE, THIRD_YEAR, THIRD),
+    ]
+    await setup_timelines(
+        hass,
+        aioclient_mock,
+        [*LINES, "Avengers = a/avengers"],
+        {avengers_url: trakt_items([(FIRST, FIRST_TITLE, FIRST_YEAR)])},
+    )
+    timelines = by_id(await call(hass, SERVICE_LIST_TIMELINES))
+    assert (timelines["marvel"]["watched"], timelines["avengers"]["watched"]) == (1, 1)
+    assert timelines["avengers"]["next"] is None
+    assert timelines["avengers"]["last_watched"] == timelines["marvel"]["last_watched"]
+    response = await call(hass, SERVICE_LIST_TIMELINE, id="avengers")
+    assert [(i["key"], i["watched"]) for i in response["items"]] == [(str(KEY_FIRST), True)]

@@ -52,6 +52,12 @@
     "list_movies": {
       "service": "mdi:movie-open"
     },
+    "list_timeline": {
+      "service": "mdi:timeline-text-outline"
+    },
+    "list_timelines": {
+      "service": "mdi:timeline-text"
+    },
     "load_dsp_preset": {
       "service": "mdi:equalizer"
     },

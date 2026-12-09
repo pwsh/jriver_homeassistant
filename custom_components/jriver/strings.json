@@ -250,6 +250,9 @@
     },
     "no_trakt_client_id": {
       "message": "Set a Trakt client ID in the integration's options first."
+    },
+    "unknown_timeline": {
+      "message": "There's no timeline with the id {id}."
     }
   },
   "services": {
@@ -510,6 +513,54 @@
         "entity_id": {
           "name": "Entity",
           "description": "A JRiver media player belonging to the server."
+        }
+      }
+    },
+    "list_timelines": {
+      "name": "List timelines",
+      "description": "Returns each timeline with how many of its movies are watched, when one was last watched, and the next one to watch. The most recently watched come first.",
+      "fields": {
+        "entity_id": {
+          "name": "Entity",
+          "description": "A JRiver media player belonging to the server."
+        },
+        "poster_width": {
+          "name": "Poster width",
+          "description": "The width of the box each poster must fit in, in pixels."
+        },
+        "poster_height": {
+          "name": "Poster height",
+          "description": "The height of the box each poster must fit in, in pixels."
+        }
+      }
+    },
+    "list_timeline": {
+      "name": "List a timeline's movies",
+      "description": "Returns one page of a timeline's movies in story order, each marked watched or not, and where the next one to watch is.",
+      "fields": {
+        "entity_id": {
+          "name": "Entity",
+          "description": "A JRiver media player belonging to the server."
+        },
+        "id": {
+          "name": "Timeline",
+          "description": "The timeline's id, as list timelines gives it."
+        },
+        "offset": {
+          "name": "Offset",
+          "description": "The number of movies to skip."
+        },
+        "limit": {
+          "name": "Limit",
+          "description": "The maximum number of movies to return."
+        },
+        "poster_width": {
+          "name": "Poster width",
+          "description": "The width of the box each poster must fit in, in pixels."
+        },
+        "poster_height": {
+          "name": "Poster height",
+          "description": "The height of the box each poster must fit in, in pixels."
         }
       }
     }
