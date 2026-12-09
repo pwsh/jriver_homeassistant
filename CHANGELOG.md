@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Sort `jriver.list_movies` A to Z ignoring accents too, so *Édith* is under E, not after Z.
+
 ## 2.5.0
 
 - Add `query` (title search) and `jump_to` (start an A to Z page at some letters) to

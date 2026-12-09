@@ -104,10 +104,15 @@ class _File:
     year: int | None = None
 
 
+def _plain(text: str) -> str:
+    """Return text without accents or case, so Amélie compares as amelie."""
+    text = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
+    return text.casefold()
+
+
 def fold(text: str) -> str:
     """Return text as a search compares it: no accents or case, punctuation as spaces."""
-    text = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
-    return " ".join(_NOT_WORD.sub(" ", text.casefold()).split())
+    return " ".join(_NOT_WORD.sub(" ", _plain(text)).split())
 
 
 def query_words(query: str) -> list[str]:
@@ -132,8 +137,8 @@ def matches(movie: Movie, words: list[str]) -> bool:
 
 
 def sort_title(title: str) -> str:
-    """Return the title as sorted A to Z: ignoring case, and a leading "The"."""
-    title = title.casefold()
+    """Return the title as sorted A to Z: ignoring case, accents and a leading "The"."""
+    title = _plain(title)
     return title[3:].lstrip() if _LEADING_THE.match(title) else title
 
 
@@ -147,7 +152,7 @@ def start_of(movies: list[Movie], prefix: str) -> int:
 
     Gives the list's length if every title sorts before it.
     """
-    return bisect.bisect_left(movies, (prefix.casefold(), -1), key=title_order)
+    return bisect.bisect_left(movies, (_plain(prefix), -1), key=title_order)
 
 
 def _as_float(value: Any) -> float:

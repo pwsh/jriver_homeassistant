@@ -354,7 +354,7 @@
           "name": "Title search"
         },
         "sort": {
-          "description": "Newest import first (recent) or A to Z, ignoring a leading \"The\" (title).",
+          "description": "Newest import first (recent) or A to Z, ignoring accents and a leading \"The\" (title).",
           "name": "Sort"
         }
       },

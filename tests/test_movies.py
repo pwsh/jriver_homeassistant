@@ -112,6 +112,24 @@ async def test_title_order_ignores_a_leading_the(
     assert titles(jumped)[0] == "The Matrix"
 
 
+async def test_title_order_ignores_accents(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """Amélie files among the A titles, and Édith before Elf, not after Z."""
+    mock_media_server.search_results = [
+        movie(1, "Zoom"),
+        movie(2, "Amélie"),
+        movie(3, "Elf"),
+        movie(4, "Édith"),
+        movie(5, "Amadeus"),
+        movie(6, "The Éclair"),
+    ]
+    response = await call(hass, SERVICE_LIST_MOVIES, sort="title")
+    assert titles(response) == ["Amadeus", "Amélie", "The Éclair", "Édith", "Elf", "Zoom"]
+    jumped = await call(hass, SERVICE_LIST_MOVIES, sort="title", jump_to="É")
+    assert jumped["offset"] == 2
+
+
 async def test_list_movies_excludes_everything_else(
     hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server: FakeMediaServer
 ) -> None:

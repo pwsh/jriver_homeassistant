@@ -10,6 +10,10 @@ nav_order: 12
 > [repository](https://github.com/pwsh/jriver_homeassistant/blob/main/CHANGELOG.md) is
 > canonical; if the two disagree, believe the repository.
 
+## Unreleased
+
+- Sort `jriver.list_movies` A to Z ignoring accents too, so *Édith* is under E, not after Z.
+
 ## 2.5.0
 
 - Add `query` (title search) and `jump_to` (start an A to Z page at some letters) to
