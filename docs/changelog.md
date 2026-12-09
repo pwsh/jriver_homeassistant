@@ -10,6 +10,19 @@ nav_order: 12
 > [repository](https://github.com/pwsh/jriver_homeassistant/blob/main/CHANGELOG.md) is
 > canonical; if the two disagree, believe the repository.
 
+## Unreleased
+
+- Add `formats` to `jriver.list_movies`, `jriver.get_movie` (the movie and each version),
+  `jriver.list_timelines`, `jriver.list_timeline` and the playing now sensor: `resolution`, `hdr`,
+  `audio` and `3d`. JRiver's fields come first, then the words in the file's own name.
+- Label a 3D copy `3D` and list it last in `versions`. It is never the movie's best copy when
+  there is another.
+- Give HLG its own `hdr` value, and read `DD+5.1` in file names.
+- Add `chapters` to the playing now sensor and `jriver.go_to_chapter`, which jumps to a chapter
+  counted from 1.
+- Read the movies' play state afresh when a movie stops, so its bookmark and play count show at
+  once.
+
 ## 2.6.0
 
 - Add timelines: public Trakt lists in story order, set up in the options with a Trakt client

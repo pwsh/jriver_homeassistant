@@ -98,11 +98,32 @@ recorder handles them efficiently.
 `remaining_time_display`, `total_time_display`, `position_display`, `volume_display`,
 `playing_now_position`, `playing_now_tracks`, `playing_now_position_display`, `bitrate`,
 `bitdepth`, `sample_rate`, `channels`, `chapter`, `lip_sync_adjustment_ms`, `rating`,
-`linked_zones`, plus `is_active` (true when this is the active zone) and any
+`linked_zones`, `chapters` and `formats` (see below), plus `is_active` (true when this is the
+active zone) and any
 [extra fields]({{ site.baseurl }}/options/#step-5-extra-fields) you configured.
 
 `Playback/Info` omits `ZoneName` for the local, non-DLNA zone; the sensor falls back to the
 configured zone name.
+
+`chapters` lists the playing file's chapters, or is empty when it has none:
+
+```yaml
+chapters:
+  - number: 1          # counted from 1
+    name: Opening Logos   # "" when Media Center gives none
+    start: 0           # seconds from the start of the file
+  - number: 2
+    name: Main Titles
+    start: 22
+```
+
+`chapter` is still Media Center's own number for the current chapter, which counts from 0. A
+chapter's `number` counts from 1, as `jriver.go_to_chapter` does. A movie's chapters run to fifty
+or more, so `chapters` is left out of the recorder's history.
+
+`formats` is the playing copy's `resolution`, `hdr`, `audio` and `3d`, as
+[`jriver.get_movie`]({{ site.baseurl }}/actions/#formats) gives them. It is null when the file
+isn't a movie in the library, or the movie list hasn't been loaded yet. The sensor never loads it.
 
 ### Playing now list attributes
 

@@ -5,7 +5,7 @@ nav_order: 6
 
 # Actions
 
-The integration registers nineteen `jriver.*` actions. Nine are entity actions targeted at a
+The integration registers twenty `jriver.*` actions. Ten are entity actions targeted at a
 media player or a remote. The other ten are domain actions that take an entity or device id as a
 field; for `jriver.wake` this is because Home Assistant will not call an entity action on an
 unavailable entity.
@@ -16,6 +16,7 @@ unavailable entity.
 | `jriver.append_search_results_to_playlist` | `media_player` entity | no |
 | `jriver.play_playlist` | `media_player` entity | no |
 | `jriver.seek_relative` | `media_player` entity | no |
+| `jriver.go_to_chapter` | `media_player` entity | no |
 | `jriver.adjust_volume` | `media_player` entity | no |
 | `jriver.activate_zone` | `remote` entity | no |
 | `jriver.send_mcc` | `remote` entity | no |
@@ -108,6 +109,27 @@ target:
 data:
   seek_duration: -30
 ```
+
+## `jriver.go_to_chapter`
+
+Jumps to a chapter of the playing file. Chapters are counted from 1, and the playing now
+sensor's `chapters` attribute lists them. Fails with `unknown_chapter` when the playing file has
+no such chapter, or when nothing is playing.
+
+| Field | Required | Notes |
+| --- | --- | --- |
+| `number` | yes | Integer, 1 or more. The first chapter is 1 |
+
+```yaml
+action: jriver.go_to_chapter
+target:
+  entity_id: media_player.music_room
+data:
+  number: 5
+```
+
+After the jump, Media Center is asked where it is. If it is in neither that chapter nor within 3
+seconds after the chapter's start, the integration seeks to the chapter's start instead.
 
 ## `jriver.adjust_volume`
 
@@ -307,6 +329,11 @@ movies:
     title: The Long Orbit
     year: 2019                       # null if unknown
     poster: /api/jriver/poster/...   # null if there is no artwork
+    formats:                         # the best copy's; see Formats below
+      resolution: 2160p
+      hdr: dolby_vision
+      audio: atmos
+      "3d": false
 ```
 
 `total` counts every match, not just this page.
@@ -331,14 +358,40 @@ unknown. US TV ratings count as the film rating they match: `TV-Y`, `TV-Y7` and 
 `MPAA Rating` field.
 
 Copies of the same movie, such as a 4K and a 1080p file, are listed once when they share a
-`TheMovieDB Movie ID`. The entry's `key` is the best copy: the widest picture, then HDR, then the
-lowest key. The newest copy decides where it appears with `sort: recent`, genres and ratings
+`TheMovieDB Movie ID`. The entry's `key` is the best copy: any copy but a 3D one, then the widest picture, then HDR,
+then the lowest key. The newest copy decides where it appears with `sort: recent`, genres and ratings
 come from every copy, and the poster is the best copy's that has artwork. Movies without a TMDB
 number are always listed separately. The list is reloaded from Media Center at most
 every 5 minutes. Play a movie with `media_player.play_media` and the content id `K|<key>`.
 
 Poster paths need no login and last 2 hours, or until Home Assistant restarts. They return a
 baseline JPEG.
+
+### Formats
+
+`formats` says what a copy's picture and sound are. It has four keys, each null when unknown,
+except `3d`, which is true or false.
+
+| Key | Values |
+| --- | --- |
+| `resolution` | `2160p`, `1080p`, `720p`, `SD` |
+| `hdr` | `dolby_vision`, `hdr10_plus`, `hdr10`, `hlg`, `sdr` |
+| `audio` | `atmos`, `dtsx`, `truehd`, `dts_hd_ma`, `dts`, `dd_plus`, `dd`, `pcm`, `other` |
+| `3d` | `true` for a 3D copy, otherwise `false` |
+
+JRiver's fields come first, then the file name. Resolution comes from the picture's width. `hdr`
+comes from `HDR Format`, and any text there that isn't Dolby Vision, HDR10+ or HLG is `hdr10`.
+`audio` comes from the first entry in `Audio Codec`, and any codec not listed is `other`. When a
+field is empty, the words in the file's own name are tried: `2160p`, `4K` or `UHD`, `DV`, `HDR10+`,
+`HLG`, `Atmos`, `TrueHD`, `DTS-HD MA`, `DD+5.1` and the like. A folder name is never read. `sdr`
+is given only when the resolution is known and neither JRiver nor the file name says HDR.
+
+A movie's `formats` are its best copy's. In `jriver.get_movie`, each version has its own.
+
+A copy is `3D` when its name ends in `(3D)` or `[3D]`, or its file's own name holds `SBS`, `HSBS`
+or `MVC`. A bare `3D` in a title or file name, as in *Step Up 3D*, doesn't count. A 3D copy's
+`label` is just `3D`, and it is listed last in `versions`, after every other copy. It is never
+the movie's `key`, unless it is the only copy.
 
 ## `jriver.get_movie`
 
@@ -349,8 +402,8 @@ Returns the `key`, `title`, `year`, `runtime_minutes`, `genres`, `rating`, `desc
 `poster` of a single video. `rating` is the `MPAA Rating` text as Media Center holds it, such as
 `PG-13` or `NR`, or null.
 
-`versions` lists every copy of the movie, best first, each with its `key` and a `label` such as
-`2160p HDR`, `1080p`, `720p` or `SD` (null when the size is unknown). It always holds at least
+`versions` lists every copy of the movie, best first, 3D copies last, each with its `key` and a
+`label` such as `2160p HDR`, `1080p`, `720p`, `SD` or `3D` (null when the size is unknown). It always holds at least
 the video asked about, so offer a choice only when there's more than one. Labels go by the
 picture's width, so a widescreen 1920 × 800 film is still `1080p`.
 
@@ -364,10 +417,22 @@ versions:
   - key: "18234"
     label: 2160p HDR
     audio: Atmos
+    formats:
+      resolution: 2160p
+      hdr: hdr10
+      audio: atmos
+      "3d": false
   - key: "9120"
     label: 1080p
     audio: AAC 2.0
+    formats:
+      resolution: 1080p
+      hdr: sdr
+      audio: other
+      "3d": false
 ```
+
+`formats` is also given for the movie itself, as its best copy's. See Formats above.
 
 `backdrop` is a path to artwork for behind the controls of a now playing screen, or null. It
 comes from an image beside the video, the first of these that Media Center can read:
@@ -504,6 +569,7 @@ timelines:
       year: 2014
       poster: /api/jriver/poster/... # null if there is no artwork
       resume_seconds: 3412           # null unless it was stopped part way
+      formats: {resolution: 2160p, hdr: hdr10, audio: atmos, "3d": false}
 ```
 
 The most recently watched timeline comes first. Timelines with nothing watched follow, in the
@@ -551,6 +617,7 @@ items:
     poster: /api/jriver/poster/...
     resume_seconds: null
     watched: true
+    formats: {resolution: 1080p, hdr: sdr, audio: dts, "3d": false}   # the best copy's
 ```
 
 `next_index` counts from the start of the timeline, not the page. To show the page that holds

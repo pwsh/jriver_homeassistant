@@ -285,6 +285,18 @@ data:
   seek_duration: -30
 ```
 
+### `jriver.go_to_chapter`
+
+Jumps to a chapter of the playing file, counted from 1. The playing now sensor lists the chapters.
+
+```yaml
+action: jriver.go_to_chapter
+target:
+  entity_id: media_player.phosphorus
+data:
+  number: 5
+```
+
 ### `jriver.adjust_volume`
 
 ```yaml
@@ -381,7 +393,7 @@ response_variable: matches
 ### `jriver.list_movies`, `jriver.get_movie` and `jriver.list_genres` (return a response)
 
 Page through the movies in the library, with posters served by Home Assistant. See
-[actions](docs/actions.md#jriverlist_movies).
+[actions](docs/actions.md#jriverlist_movies). Each movie and copy says its `formats` (resolution, HDR, sound, 3D), and 3D copies are labelled `3D` and listed last.
 
 ## Power behaviour
 
