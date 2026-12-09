@@ -454,6 +454,24 @@
       },
       "name": "Load DSP preset"
     },
+    "mark_watched": {
+      "description": "Marks a movie watched or not. Unmarking the movie marked last puts back its plays and last play as they were.",
+      "fields": {
+        "entity_id": {
+          "description": "A JRiver media player belonging to the server.",
+          "name": "Entity"
+        },
+        "key": {
+          "description": "The key of any copy of the movie.",
+          "name": "Key"
+        },
+        "watched": {
+          "description": "On marks the movie watched; off marks it not watched.",
+          "name": "Watched"
+        }
+      },
+      "name": "Mark watched"
+    },
     "play_playlist": {
       "description": "Plays a stored playlist.",
       "fields": {

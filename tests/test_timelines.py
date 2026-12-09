@@ -26,6 +26,7 @@ from custom_components.jriver.const import (
     KIND_TIMELINES,
     SERVICE_LIST_TIMELINE,
     SERVICE_LIST_TIMELINES,
+    SERVICE_MARK_WATCHED,
     SERVICE_SYNC_TIMELINES,
 )
 from custom_components.jriver.mcws import CannotConnectError, MediaServerError
@@ -1057,3 +1058,263 @@ async def test_the_same_movie_in_two_timelines_is_watched_in_both(
     assert timelines["avengers"]["last_watched"] == timelines["marvel"]["last_watched"]
     response = await call(hass, SERVICE_LIST_TIMELINE, id="avengers")
     assert [(i["key"], i["watched"]) for i in response["items"]] == [(str(KEY_FIRST), True)]
+
+
+# -- mark_watched ----------------------------------------------------------------------
+
+NOW = datetime(2026, 12, 8, 20, 0, tzinfo=dt_util.UTC)
+# Last Played as JRiver keeps it: Unix seconds
+RAW_NOW = str(int(NOW.timestamp()))
+FIRST_PLAYED = local(2026, 10, 3, 20, 0)
+FIRST_PLAYED_RAW = str(int(FIRST_PLAYED.timestamp()))
+# THIRD's two copies: 2160p and 1080p
+KEY_UHD, KEY_HD = 609, 477746
+
+
+def third_copy(key: int, dimensions: str) -> dict:
+    """Build one unplayed copy of THIRD; an unplayed file has no Last Played."""
+    return {
+        **library_movie(key, THIRD_TITLE, THIRD_YEAR, THIRD),
+        "Dimensions": dimensions,
+    }
+
+
+@pytest.fixture
+async def mark_entry(
+    hass: HomeAssistant,
+    mock_media_server: FakeMediaServer,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+) -> MockConfigEntry:
+    """Marvel: FIRST is one copy played once; THIRD is two copies, both unplayed."""
+    freezer.move_to(NOW)
+    mock_media_server.search_results = [
+        library_movie(KEY_FIRST, FIRST_TITLE, FIRST_YEAR, FIRST, plays=1, at=FIRST_PLAYED),
+        third_copy(KEY_HD, "1920x1080"),
+        third_copy(KEY_UHD, "3840x2160"),
+    ]
+    entry = await setup_timelines(hass, aioclient_mock)
+    mock_media_server.field_writes.clear()
+    return entry
+
+
+async def test_mark_watched_plays_the_best_copy_once(
+    hass: HomeAssistant, mark_entry: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """Marking the 1080p copy plays the 2160p one: plays 1, last played now."""
+    response = await call(hass, SERVICE_MARK_WATCHED, key=str(KEY_HD), watched=True)
+    assert response == {"key": str(KEY_HD), "watched": True}
+    assert mock_media_server.field_writes == [
+        (KEY_UHD, "Number Plays", "1"),
+        (KEY_UHD, "Last Played", RAW_NOW),
+    ]
+    assert (await call(hass, SERVICE_LIST_TIMELINES))["timelines"][0]["watched"] == 2
+
+
+async def test_marking_a_watched_movie_writes_nothing(
+    hass: HomeAssistant, mark_entry: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """FIRST is already played: it stays as it is."""
+    response = await call(hass, SERVICE_MARK_WATCHED, key=str(KEY_FIRST), watched=True)
+    assert response == {"key": str(KEY_FIRST), "watched": True}
+    assert mock_media_server.field_writes == []
+
+
+async def test_undo_puts_back_what_was_there(
+    hass: HomeAssistant, mark_entry: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """Unmarking right after a mark writes back each copy's plays and raw last play."""
+    before = await call(hass, SERVICE_LIST_TIMELINE, id="marvel")
+    await call(hass, SERVICE_MARK_WATCHED, key=str(KEY_UHD), watched=True)
+    mock_media_server.field_writes.clear()
+
+    response = await call(hass, SERVICE_MARK_WATCHED, key=str(KEY_UHD), watched=False)
+    assert response == {"key": str(KEY_UHD), "watched": False}
+    assert mock_media_server.field_writes == [
+        (KEY_UHD, "Number Plays", "0"),
+        (KEY_UHD, "Last Played", ""),
+        (KEY_HD, "Number Plays", "0"),
+        (KEY_HD, "Last Played", ""),
+    ]
+    assert await call(hass, SERVICE_LIST_TIMELINE, id="marvel") == before
+
+
+async def test_undo_writes_the_raw_text_back_unchanged(
+    hass: HomeAssistant, mark_entry: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """A copy unplayed but with a last play keeps that text, character for character."""
+    file = next(f for f in mock_media_server.search_results if f["Key"] == KEY_HD)
+    file["Last Played"] = " 1759539600"
+    mark_entry.runtime_data.movies.invalidate()
+    await call(hass, SERVICE_MARK_WATCHED, key=str(KEY_HD), watched=True)
+    mock_media_server.field_writes.clear()
+    await call(hass, SERVICE_MARK_WATCHED, key=str(KEY_HD), watched=False)
+    assert (KEY_HD, "Last Played", " 1759539600") in mock_media_server.field_writes
+
+
+async def test_undo_survives_marking_an_already_watched_movie(
+    hass: HomeAssistant, mark_entry: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """A mark that writes nothing keeps the undo kept before."""
+    await call(hass, SERVICE_MARK_WATCHED, key=str(KEY_UHD), watched=True)
+    await call(hass, SERVICE_MARK_WATCHED, key=str(KEY_FIRST), watched=True)
+    mock_media_server.field_writes.clear()
+    await call(hass, SERVICE_MARK_WATCHED, key=str(KEY_UHD), watched=False)
+    assert mock_media_server.field_writes == [
+        (KEY_UHD, "Number Plays", "0"),
+        (KEY_UHD, "Last Played", ""),
+        (KEY_HD, "Number Plays", "0"),
+        (KEY_HD, "Last Played", ""),
+    ]
+
+
+async def test_only_the_last_mark_can_be_put_back_exactly(
+    hass: HomeAssistant, mark_entry: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """Mark THIRD, then FIRST: unmarking THIRD can only zero its plays."""
+    set_play_state(mark_entry, mock_media_server, KEY_FIRST, plays=0)
+    await call(hass, SERVICE_MARK_WATCHED, key=str(KEY_UHD), watched=True)
+    await call(hass, SERVICE_MARK_WATCHED, key=str(KEY_FIRST), watched=True)
+    mock_media_server.field_writes.clear()
+    await call(hass, SERVICE_MARK_WATCHED, key=str(KEY_UHD), watched=False)
+    assert mock_media_server.field_writes == [
+        (KEY_UHD, "Number Plays", "0"),
+        (KEY_HD, "Number Plays", "0"),
+    ]
+
+
+async def test_unwatch_with_nothing_kept_zeroes_every_copy(
+    hass: HomeAssistant, mark_entry: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """Copies played 2 and 1 times both go to 0; their last plays are left alone."""
+    set_play_state(mark_entry, mock_media_server, KEY_UHD, plays=2, at=local(2026, 11, 1, 21, 0))
+    set_play_state(mark_entry, mock_media_server, KEY_HD, plays=1, at=local(2026, 11, 2, 21, 0))
+    response = await call(hass, SERVICE_MARK_WATCHED, key=str(KEY_HD), watched=False)
+    assert response == {"key": str(KEY_HD), "watched": False}
+    assert mock_media_server.field_writes == [
+        (KEY_UHD, "Number Plays", "0"),
+        (KEY_HD, "Number Plays", "0"),
+    ]
+    assert (await call(hass, SERVICE_LIST_TIMELINES))["timelines"][0]["watched"] == 1
+
+
+async def test_mark_touches_only_that_movies_copies(
+    hass: HomeAssistant, mark_entry: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """No other file and no playlist is written."""
+    playlists = copy.deepcopy(mock_media_server.playlists_made)
+    await call(hass, SERVICE_MARK_WATCHED, key=str(KEY_HD), watched=True)
+    await call(hass, SERVICE_MARK_WATCHED, key=str(KEY_HD), watched=False)
+    await call(hass, SERVICE_MARK_WATCHED, key=str(KEY_HD), watched=False)
+    assert mock_media_server.field_writes
+    assert {key for key, _, _ in mock_media_server.field_writes} <= {KEY_UHD, KEY_HD}
+    assert mock_media_server.playlists_made == playlists
+
+
+@pytest.mark.parametrize("key", ["999", "abc"])
+async def test_mark_unknown_key(
+    hass: HomeAssistant, mark_entry: MockConfigEntry, mock_media_server: FakeMediaServer, key: str
+) -> None:
+    """A key that isn't a listed movie is the caller's mistake."""
+    with pytest.raises(ServiceValidationError) as err:
+        await call(hass, SERVICE_MARK_WATCHED, key=key, watched=True)
+    assert err.value.translation_key == "unknown_key"
+    assert err.value.translation_placeholders == {"key": key}
+    assert mock_media_server.field_writes == []
+
+
+async def test_mark_while_unreachable(
+    hass: HomeAssistant, mark_entry: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """Nothing is written while the PC is off."""
+    for name in ("alive", "get_zones", "get_playback_info"):
+        mock_media_server.fail[name] = CannotConnectError("refused")
+    await mark_entry.runtime_data.coordinator.async_refresh()
+    with pytest.raises(HomeAssistantError) as err:
+        await call(hass, SERVICE_MARK_WATCHED, key=str(KEY_HD), watched=True)
+    assert err.value.translation_key == "server_unreachable"
+    assert mock_media_server.field_writes == []
+
+
+async def test_a_failed_write_is_an_error_and_keeps_no_undo(
+    hass: HomeAssistant, mark_entry: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """A mark that fails can't be put back exactly: unmarking zeroes the plays."""
+    mock_media_server.fail["set_file_field"] = MediaServerError("busy")
+    with pytest.raises(HomeAssistantError) as err:
+        await call(hass, SERVICE_MARK_WATCHED, key=str(KEY_HD), watched=True)
+    assert err.value.translation_key == "command_failed"
+    del mock_media_server.fail["set_file_field"]
+    await call(hass, SERVICE_MARK_WATCHED, key=str(KEY_HD), watched=False)
+    assert mock_media_server.field_writes == [
+        (KEY_UHD, "Number Plays", "0"),
+        (KEY_HD, "Number Plays", "0"),
+    ]
+
+
+async def test_a_refused_write_is_an_error(
+    hass: HomeAssistant, mark_entry: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """JRiver saying no to a write fails the action too."""
+    mock_media_server.set_file_field = AsyncMock(return_value=False)
+    with pytest.raises(HomeAssistantError) as err:
+        await call(hass, SERVICE_MARK_WATCHED, key=str(KEY_HD), watched=True)
+    assert err.value.translation_key == "command_failed"
+
+
+async def test_a_failed_write_replaces_an_earlier_undo(
+    hass: HomeAssistant, mark_entry: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """Mark THIRD, then fail to mark FIRST: THIRD can no longer be put back exactly."""
+    set_play_state(mark_entry, mock_media_server, KEY_FIRST, plays=0)
+    await call(hass, SERVICE_MARK_WATCHED, key=str(KEY_HD), watched=True)
+    mock_media_server.fail["set_file_field"] = MediaServerError("busy")
+    with pytest.raises(HomeAssistantError):
+        await call(hass, SERVICE_MARK_WATCHED, key=str(KEY_FIRST), watched=True)
+    del mock_media_server.fail["set_file_field"]
+    mock_media_server.field_writes.clear()
+    await call(hass, SERVICE_MARK_WATCHED, key=str(KEY_HD), watched=False)
+    assert mock_media_server.field_writes == [
+        (KEY_UHD, "Number Plays", "0"),
+        (KEY_HD, "Number Plays", "0"),
+    ]
+
+
+async def test_mark_accepts_text(
+    hass: HomeAssistant, mark_entry: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """ESPHome sends watched as text."""
+    response = await call(hass, SERVICE_MARK_WATCHED, key=str(KEY_HD), watched="true")
+    assert response == {"key": str(KEY_HD), "watched": True}
+    assert mock_media_server.field_writes[0] == (KEY_UHD, "Number Plays", "1")
+
+
+async def test_mark_needs_no_reply(
+    hass: HomeAssistant, mark_entry: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """The panel may call it without asking for a reply."""
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_MARK_WATCHED,
+        {"entity_id": ENTITY, "key": str(KEY_HD), "watched": True},
+        blocking=True,
+    )
+    assert mock_media_server.field_writes[0] == (KEY_UHD, "Number Plays", "1")
+
+
+async def test_mark_with_no_timelines(
+    hass: HomeAssistant,
+    mock_media_server: FakeMediaServer,
+    aioclient_mock: AiohttpClientMocker,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Any movie can be marked, with no timeline configured."""
+    freezer.move_to(NOW)
+    mock_media_server.search_results = [third_copy(KEY_HD, "1920x1080")]
+    await setup_timelines(hass, aioclient_mock, lines=[])
+    response = await call(hass, SERVICE_MARK_WATCHED, key=str(KEY_HD), watched=True)
+    assert response == {"key": str(KEY_HD), "watched": True}
+    assert mock_media_server.field_writes == [
+        (KEY_HD, "Number Plays", "1"),
+        (KEY_HD, "Last Played", RAW_NOW),
+    ]

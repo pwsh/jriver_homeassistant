@@ -53,6 +53,7 @@ from .const import (
     ATTR_SEEK_DURATION,
     ATTR_SORT,
     ATTR_TRACKS,
+    ATTR_WATCHED,
     ATTR_ZONE_NAME,
     DOMAIN,
     JUMP_TO_START,
@@ -70,6 +71,7 @@ from .const import (
     SERVICE_LIST_MOVIES,
     SERVICE_LIST_TIMELINE,
     SERVICE_LIST_TIMELINES,
+    SERVICE_MARK_WATCHED,
     SERVICE_SEARCH,
     SERVICE_SEND_MAGIC_PACKET,
     SERVICE_SYNC_TIMELINES,
@@ -225,6 +227,13 @@ LIST_TIMELINE_SCHEMA = vol.Schema(
         ),
         vol.Optional(ATTR_POSTER_WIDTH, default=48): POSTER_SIZE,
         vol.Optional(ATTR_POSTER_HEIGHT, default=72): POSTER_SIZE,
+    }
+)
+MARK_WATCHED_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_ENTITY_ID): cv.entity_id,
+        vol.Required(ATTR_KEY): cv.string,
+        vol.Required(ATTR_WATCHED): cv.boolean,
     }
 )
 
@@ -565,6 +574,30 @@ async def _async_list_timeline(call: ServiceCall) -> ServiceResponse:
     }
 
 
+async def _async_mark_watched(call: ServiceCall) -> ServiceResponse:
+    """Mark a movie watched or not, by any of its copies' keys.
+
+    Unmarking the movie marked last puts back exactly what was there before.
+    """
+    entry = _reachable_entry(call)
+    key = call.data[ATTR_KEY]
+    unknown = ServiceValidationError(
+        translation_domain=DOMAIN,
+        translation_key="unknown_key",
+        translation_placeholders={"key": key},
+    )
+    try:
+        file_key = int(key)
+    except ValueError:
+        raise unknown from None
+    with _client_errors(SERVICE_MARK_WATCHED):
+        try:
+            watched = await entry.runtime_data.timelines.mark(file_key, call.data[ATTR_WATCHED])
+        except KeyError:
+            raise unknown from None
+    return {"key": key, "watched": watched}
+
+
 @callback
 def async_register_services(hass: HomeAssistant) -> None:
     """Register the domain level services, once per HA start."""
@@ -627,4 +660,11 @@ def async_register_services(hass: HomeAssistant) -> None:
         _async_list_timeline,
         schema=LIST_TIMELINE_SCHEMA,
         supports_response=SupportsResponse.ONLY,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_MARK_WATCHED,
+        _async_mark_watched,
+        schema=MARK_WATCHED_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
     )

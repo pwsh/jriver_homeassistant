@@ -29,8 +29,8 @@ from .const import (
     TIMELINE_SYNC_HOURS,
 )
 from .coordinator import TRANSIENT_ERRORS
-from .mcws import InvalidAuthError, MediaServer
-from .movies import Movie, MovieLibrary
+from .mcws import InvalidAuthError, MediaServer, MediaServerError
+from .movies import Movie, MovieLibrary, is_watched
 from .trakt import (
     TraktAuthError,
     TraktClient,
@@ -56,6 +56,10 @@ ERROR_UNREACHABLE = "unreachable"
 
 # errors from JRiver while writing a playlist or reading the library
 _JRIVER_ERRORS = (InvalidAuthError, *TRANSIENT_ERRORS)
+
+# the play state fields a mark writes, as JRiver names them
+FIELD_PLAYS = "Number Plays"
+FIELD_LAST_PLAYED = "Last Played"
 
 
 def _store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
@@ -171,6 +175,10 @@ class Timelines:
         self._missing: dict[str, list[str]] = {}
         self._listeners: list[Callable[[], None]] = []
         self._lock = asyncio.Lock()
+        # the last mark that wrote: the movie's key, and each copy's (key, plays, raw
+        # Last Played) from before it; kept in memory only
+        self._undo: tuple[int, list[tuple[int, int, str]]] | None = None
+        self._mark_lock = asyncio.Lock()
 
     @property
     def can_sync(self) -> bool:
@@ -277,6 +285,62 @@ class Timelines:
             except _JRIVER_ERRORS as err:
                 _LOGGER.debug("Can't match timeline %s: %s", config.name, err)
         self._notify()
+
+    async def mark(self, key: int, watched: bool) -> bool:
+        """Mark the movie a file holds as watched or not; return whether it counts as watched.
+
+        Marking plays the best copy once, now, unless a copy is played already, and
+        remembers each copy's play state. Unmarking that same movie next writes it back
+        exactly; otherwise every copy's plays go to 0. Only the last mark that wrote can
+        be put back. Raises KeyError if the key isn't a listed movie.
+        """
+        async with self._mark_lock:
+            await self._movies.refresh(TIMELINE_MAX_AGE)
+            movie = await self._movies.find(key)
+            if movie is None:
+                raise KeyError(key)
+            if watched:
+                if is_watched(movie):
+                    return True
+                # a new mark replaces the undo, even one that fails part way
+                self._undo = None
+                best = movie.copies[0]
+                now = str(int(dt_util.utcnow().timestamp()))
+                await self._write(
+                    [(best.key, FIELD_PLAYS, "1"), (best.key, FIELD_LAST_PLAYED, now)]
+                )
+                self._undo = (
+                    movie.key,
+                    [(c.key, c.plays, c.last_played_raw) for c in movie.copies],
+                )
+                return True
+            if self._undo is not None and self._undo[0] == movie.key:
+                await self._write(
+                    [
+                        write
+                        for copy_key, plays, last_played_raw in self._undo[1]
+                        for write in (
+                            (copy_key, FIELD_PLAYS, str(plays)),
+                            (copy_key, FIELD_LAST_PLAYED, last_played_raw),
+                        )
+                    ]
+                )
+                self._undo = None
+            else:
+                await self._write([(c.key, FIELD_PLAYS, "0") for c in movie.copies])
+            return False
+
+    async def _write(self, writes: list[tuple[int, str, str]]) -> None:
+        """Set each (key, field, value) in order, then have the movies read again.
+
+        Raises MediaServerError if JRiver refuses one; the rest aren't written.
+        """
+        try:
+            for key, field, value in writes:
+                if not await self._server.set_file_field(key, field, value):
+                    raise MediaServerError(f"JRiver refused to set {field} of {key}")
+        finally:
+            self._movies.invalidate()
 
     async def async_sync(self) -> list[dict[str, Any]]:
         """Fetch every timeline from Trakt, store it and write its playlist."""

@@ -563,6 +563,24 @@
         }
       },
       "name": "Listar os filmes de uma linha temporal"
+    },
+    "mark_watched": {
+      "description": "Marca um filme como visto ou não. Desmarcar o último filme marcado repõe as suas reproduções e a última reprodução como estavam.",
+      "fields": {
+        "entity_id": {
+          "description": "Um leitor multimédia JRiver pertencente ao servidor.",
+          "name": "Entidade"
+        },
+        "key": {
+          "description": "A chave de qualquer cópia do filme.",
+          "name": "Chave"
+        },
+        "watched": {
+          "description": "Ligado marca o filme como visto; desligado marca-o como não visto.",
+          "name": "Visto"
+        }
+      },
+      "name": "Marcar como visto"
     }
   },
   "issues": {

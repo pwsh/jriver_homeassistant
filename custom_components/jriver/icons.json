@@ -61,6 +61,9 @@
     "load_dsp_preset": {
       "service": "mdi:equalizer"
     },
+    "mark_watched": {
+      "service": "mdi:eye-check"
+    },
     "play_playlist": {
       "service": "mdi:playlist-play"
     },

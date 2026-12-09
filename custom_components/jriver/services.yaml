@@ -416,3 +416,24 @@ list_timeline:
           min: 32
           max: 800
           mode: box
+
+mark_watched:
+  fields:
+    entity_id:
+      required: true
+      example: "media_player.mcserver"
+      selector:
+        entity:
+          filter:
+            - integration: jriver
+              domain: media_player
+    key:
+      required: true
+      example: "609"
+      selector:
+        text:
+    watched:
+      required: true
+      example: true
+      selector:
+        boolean:

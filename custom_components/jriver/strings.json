@@ -563,6 +563,24 @@
           "description": "The height of the box each poster must fit in, in pixels."
         }
       }
+    },
+    "mark_watched": {
+      "name": "Mark watched",
+      "description": "Marks a movie watched or not. Unmarking the movie marked last puts back its plays and last play as they were.",
+      "fields": {
+        "entity_id": {
+          "name": "Entity",
+          "description": "A JRiver media player belonging to the server."
+        },
+        "key": {
+          "name": "Key",
+          "description": "The key of any copy of the movie."
+        },
+        "watched": {
+          "name": "Watched",
+          "description": "On marks the movie watched; off marks it not watched."
+        }
+      }
     }
   },
   "issues": {
