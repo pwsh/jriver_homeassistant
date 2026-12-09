@@ -24,6 +24,8 @@ unreachable the first form shows a connection error and cannot be submitted.
 | View paths | `browse_paths` | discovered | Only asked for on Media Center < 32.0.6. |
 | Enable the jriver.wake action / MAC address | `use_wol`, `mac` | off | Wake on LAN. |
 | Field name | `extra_fields` | empty | Extra library fields exposed as attributes. |
+| Trakt client ID | `trakt_client_id` | empty | Lets the integration read Trakt lists for timelines. |
+| Timelines | `timelines` | suggested lists | One line per timeline: a name and a Trakt list. |
 
 ## Step 1: polling, power and DSP
 
@@ -110,4 +112,83 @@ requested with every `Playback/Info` and lands on:
 - the playing now sensor's attributes, and
 - the media player's extra state attributes.
 
-Submitting this form saves the whole options set and reloads the entry.
+## Step 6: timelines
+
+A timeline is a public Trakt list that puts movies in story order. Each one becomes a playlist
+in Media Center, `Timelines\<name>`, holding the movies you have, in order. The lists are fetched
+once a day. See [Timelines]({{ site.baseurl }}/actions/#timelines) for the actions that use
+them.
+
+| Field | Effect |
+| --- | --- |
+| Trakt client ID | Needed for timelines. Leave it empty if you don't use them. |
+| Timelines | One line per timeline. |
+
+### Getting a Trakt client ID
+
+Trakt needs only a client ID to read public lists. You don't sign in, and the integration never
+writes to Trakt.
+
+1. Sign in at [trakt.tv](https://trakt.tv).
+2. Go to **Settings > Your API Apps > New Application**
+   ([trakt.tv/oauth/applications](https://trakt.tv/oauth/applications)).
+3. Give it any name, and enter `urn:ietf:wg:oauth:2.0:oob` as the **Redirect URI**.
+4. Save, then copy the **Client ID** into this field.
+
+Use the Client ID only. The integration never needs the Client Secret, so don't enter it.
+
+### Timeline lines
+
+Each line is a name, then `=`, then the list, either as `user/list-name` or as a Trakt list link:
+
+```text
+Marvel = donxy/marvel-cinematic-universe
+Star Wars = https://trakt.tv/users/xrayblaster/lists/star-wars-chronological-order
+```
+
+The name becomes the playlist's name and the timeline's `id`, written in lower case with `_`
+between words, so `Star Wars` has the id `star_wars`. A name can't hold `\` or `/`, and two
+lines can't give the same name. Blank lines are skipped. A line that isn't right is shown under
+the form, and nothing is saved until it is fixed.
+
+The first time the step is shown, it offers these lists:
+
+```text
+Marvel = donxy/marvel-cinematic-universe
+Star Wars = xrayblaster/star-wars-chronological-order
+Star Trek = carsongallo/star-trek-the-chronological-order
+X-Men = arias/x-men-movies-in-chronological-order
+DC Extended Universe = oldbenkenobi/dceu-dc-extended-universe-chronological-order
+Harry Potter = strangerer/harry-potter
+Mission: Impossible = Trakt/mission-impossible-collection
+```
+
+Keep, change or delete them. If you leave them as they are and give no client ID, nothing is
+saved, and they are offered again next time. Any other timelines need a client ID.
+
+The form doesn't ask Trakt anything, so a wrong client ID or list name only shows on the first
+sync, as a [repair issue](#trakt-repair-issues).
+
+{: .note }
+> Renaming a timeline makes a new playlist under the new name. The old playlist is left behind
+> in Media Center, as is the playlist of a timeline you delete. Delete them there if you don't
+> want them.
+
+Submitting this form saves the whole options set and reloads the entry. If the timelines
+changed, a client ID was added, or a Trakt repair issue is open, they are fetched again right
+away.
+
+### Trakt repair issues
+
+A sync that can't fetch a list raises a repair issue under **Settings > Repairs**. Each timeline
+keeps the movies from its last good fetch, and its playlist is left as it is.
+
+| Issue | When | What to do |
+| --- | --- | --- |
+| Trakt refused the client ID | Trakt didn't accept the client ID. | Check the ID in this step. |
+| Some timelines couldn't be updated | A list couldn't be fetched, gave no movies, or doesn't exist. The issue names the timelines. | Check the list is public and the line is right. If Trakt was down, nothing is needed. |
+
+An issue goes away on the next sync that no longer hits it. The next sync runs within a day,
+when Home Assistant starts, or when you call
+[`jriver.sync_timelines`]({{ site.baseurl }}/actions/#jriversync_timelines). Both issues are also
+cleared when no timelines or no client ID are set.

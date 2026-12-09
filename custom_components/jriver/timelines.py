@@ -291,8 +291,9 @@ class Timelines:
 
         Marking plays the best copy once, now, unless a copy is played already, and
         remembers each copy's play state. Unmarking that same movie next writes it back
-        exactly, even by a copy added since; otherwise every copy's plays go to 0. Only the last mark that wrote can
-        be put back. Raises KeyError if the key isn't a listed movie.
+        exactly, even by a copy added since; otherwise every copy's plays go to 0. Only
+        the last mark that wrote can be put back. Raises KeyError if the key isn't a
+        listed movie.
         """
         async with self._mark_lock:
             # read the play state now: a play that just ended must not be marked over

@@ -5,8 +5,8 @@ nav_order: 6
 
 # Actions
 
-The integration registers fifteen `jriver.*` actions. Nine are entity actions targeted at a
-media player or a remote. The other six are domain actions that take an entity or device id as a
+The integration registers nineteen `jriver.*` actions. Nine are entity actions targeted at a
+media player or a remote. The other ten are domain actions that take an entity or device id as a
 field; for `jriver.wake` this is because Home Assistant will not call an entity action on an
 unavailable entity.
 
@@ -27,6 +27,10 @@ unavailable entity.
 | `jriver.list_movies` | `entity_id` field | yes |
 | `jriver.get_movie` | `entity_id` field | yes |
 | `jriver.list_genres` | `entity_id` field | yes |
+| `jriver.sync_timelines` | `entity_id` field | optional |
+| `jriver.list_timelines` | `entity_id` field | yes |
+| `jriver.list_timeline` | `entity_id` field | yes |
+| `jriver.mark_watched` | `entity_id` field | optional |
 
 Failures raise `HomeAssistantError` with a translated message, so they surface in the UI and
 stop the automation rather than being logged and swallowed.
@@ -380,9 +384,220 @@ Unlike a poster, the backdrop fills the box: it is scaled until it covers `backd
 `backdrop_height` and cropped evenly, so it is exactly that size. Backdrop paths need no login,
 last 2 hours, and return a baseline JPEG.
 
+`watched` is true when any copy of the movie has been played: its `Number Plays` in Media
+Center is above 0. Media Center counts a play near the end of a movie, not when it starts.
+
+`resume_seconds` is where the movie would resume, in whole seconds, or null. It comes from the
+best copy's `Bookmark`. It is null for a watched movie, which starts again from the beginning. It
+is also null when the bookmark is in the first 2 minutes, or in the last 5% of the movie. When the
+length is unknown, only the first 2 minutes are ignored.
+
+```yaml
+watched: false
+resume_seconds: 3412
+```
+
+For a key that isn't a movie, `watched` is false and `resume_seconds` is null.
+
 ## `jriver.list_genres`
 
 Takes `entity_id` and returns `genres`, the genres that have at least one movie, A to Z.
+
+## Timelines
+
+A timeline is a public Trakt list that puts movies in story order, such as the Marvel films in
+the order their stories happen. You set them up in the
+[options]({{ site.baseurl }}/options/#step-6-timelines). The integration fetches each list, keeps
+its movies in the list's order, and matches them to your library by their TMDB number. A movie
+counts as in your library when one of its files has the same `TheMovieDB Movie ID`. TV episodes,
+seasons and shows on a list are skipped, and a movie listed twice is kept once, at its first place.
+
+Each timeline also becomes a playlist in Media Center, `Timelines\<name>`, holding the movies you
+have, in story order.
+
+The rules for watched and resume are the same as in
+[`jriver.get_movie`](#jriverget_movie): a movie is watched when any copy has been played, and
+`resume_seconds` is only given for an unwatched movie, past the first 2 minutes and before the
+last 5%.
+
+## `jriver.sync_timelines`
+
+Fetches every timeline from Trakt now, stores it, and updates its playlist. The integration also
+does this by itself once a day, and when it starts if a timeline was never fetched, its last
+fetch is over a day old, the timelines changed in the options, or a Trakt repair issue is open.
+
+| Field | Required | Notes |
+| --- | --- | --- |
+| `entity_id` | yes | A single JRiver media player; only the server it belongs to matters |
+
+```yaml
+action: jriver.sync_timelines
+data:
+  entity_id: media_player.music_room
+response_variable: sync
+```
+
+Response shape, one entry per timeline in the order of the options:
+
+```yaml
+timelines:
+  - id: marvel
+    name: Marvel
+    matched: 31            # movies on the list that Media Center has
+    missing:               # movies on the list that it hasn't, as Title (year)
+      - The Incredible Hulk (2008)
+    playlist: written      # written, unchanged or failed
+    error: null            # null, auth, not_found or unreachable
+```
+
+`playlist` is `written` when the playlist was filled again, `unchanged` when it already held
+these movies in this order, and `failed` when Media Center couldn't be read or the playlist
+couldn't be written. A failed playlist is written again on the next sync.
+
+`error` says why a list couldn't be fetched: `auth` when Trakt refused the client ID,
+`not_found` when the list doesn't exist or is private, and `unreachable` when Trakt couldn't be
+reached or gave no movies. When a fetch fails or gives no movies, the timeline keeps the movies
+from its last good fetch, and its playlist is left as it is. The lists are stored in Home
+Assistant, so a restart needs no Trakt.
+
+If none of a timeline's movies match, though some did before, the playlist is left alone. That
+is more likely a library that is empty or wrong for now than movies that are all gone.
+
+The playlist keeps its Media Center ID: a sync empties it and fills it again rather than making a
+new one. A new playlist is made only when there is none yet, or Media Center no longer has the
+stored one. Renaming a timeline in the options makes a new playlist under the new name and
+leaves the old one behind in Media Center; delete it there if you don't want it. A timeline
+taken out of the options leaves its playlist behind too.
+
+It fails with `no_trakt_client_id` when no Trakt client ID is set in the options.
+
+## `jriver.list_timelines`
+
+Returns each timeline with how many of its movies are watched, when one was last watched, and
+the next one to watch.
+
+| Field | Required | Default | Notes |
+| --- | --- | --- | --- |
+| `entity_id` | yes | | A single JRiver media player; only the server it belongs to matters |
+| `poster_width`, `poster_height` | no | 96, 144 | 32 to 800; the box each poster must fit in |
+
+```yaml
+action: jriver.list_timelines
+data:
+  entity_id: media_player.music_room
+response_variable: timelines
+```
+
+Response shape:
+
+```yaml
+timelines:
+  - id: marvel                       # pass this to jriver.list_timeline
+    name: Marvel
+    total: 31                        # movies Media Center has from the list
+    watched: 12
+    last_watched: "2026-12-06T21:14:03-05:00"   # local time; null if none was watched
+    next:                            # null when every movie is watched
+      key: "18234"
+      title: "Captain America: The Winter Soldier"
+      year: 2014
+      poster: /api/jriver/poster/... # null if there is no artwork
+      resume_seconds: 3412           # null unless it was stopped part way
+```
+
+The most recently watched timeline comes first. Timelines with nothing watched follow, in the
+order of the options.
+
+**Next** is the first movie in story order that isn't watched. A movie watched out of order
+doesn't move it on: if you watched the third movie but not the second, the second is next.
+
+`total` and `watched` count only the movies Media Center has. The answer comes from what was last
+fetched from Trakt, so it needs no Trakt. Play state is at most 15 seconds old.
+
+## `jriver.list_timeline`
+
+Returns one page of a timeline's movies in story order, each marked watched or not, and where the
+next one to watch is.
+
+| Field | Required | Default | Notes |
+| --- | --- | --- | --- |
+| `entity_id` | yes | | A single JRiver media player; only the server it belongs to matters |
+| `id` | yes | | A timeline's `id`, as `jriver.list_timelines` gives it |
+| `offset` | no | 0 | Movies to skip |
+| `limit` | no | 6 | 1 to 24 |
+| `poster_width`, `poster_height` | no | 48, 72 | 32 to 800; the box each poster must fit in |
+
+```yaml
+action: jriver.list_timeline
+data:
+  entity_id: media_player.music_room
+  id: marvel
+response_variable: timeline
+```
+
+Response shape:
+
+```yaml
+id: marvel
+name: Marvel
+total: 31
+offset: 0
+next_index: 12        # the next movie's place in the timeline, from 0; null if all are watched
+items:
+  - key: "20411"
+    title: "Captain America: The First Avenger"
+    year: 2011
+    poster: /api/jriver/poster/...
+    resume_seconds: null
+    watched: true
+```
+
+`next_index` counts from the start of the timeline, not the page. To show the page that holds
+the next movie, pass an `offset` at or below `next_index`. Play a movie with
+`media_player.play_media` and the content id `K|<key>`.
+
+It fails with `unknown_timeline` when no timeline has that `id`.
+
+## `jriver.mark_watched`
+
+Marks a movie watched or not watched, in Media Center itself.
+
+| Field | Required | Notes |
+| --- | --- | --- |
+| `entity_id` | yes | A single JRiver media player; only the server it belongs to matters |
+| `key` | yes | The key of any copy of the movie |
+| `watched` | yes | `true` marks it watched, `false` marks it not watched |
+
+```yaml
+action: jriver.mark_watched
+data:
+  entity_id: media_player.music_room
+  key: "18234"
+  watched: true
+response_variable: mark
+```
+
+Response shape:
+
+```yaml
+key: "18234"
+watched: true
+```
+
+Marking a movie watched sets the best copy's `Number Plays` to 1 and its `Last Played` to now. If
+a copy has been played already, the movie is watched and nothing is written. The bookmark is not
+touched.
+
+Marking it not watched has an undo. When it is the movie last marked watched, each copy's
+`Number Plays` and `Last Played` are put back exactly as they were before that mark. Only the last
+mark that wrote something can be put back, and it is only kept in memory. When there is nothing
+to put back, for example after a restart of Home Assistant or a reload of the integration, every
+copy's `Number Plays` goes to 0 and `Last Played` is left as it is.
+
+Play state is read from Media Center just before a mark, so a play that has just ended isn't
+marked over.
+
+It fails with `not_a_movie` when the key isn't a movie in the library.
 
 ---
 

@@ -7,7 +7,8 @@ A custom [Home Assistant](https://www.home-assistant.io/) integration that contr
 It gives you a media player per Media Center zone (or one for the whole server), a remote for
 the Media Center user interface, sensors describing what is playing, library browsing inside the
 Home Assistant media browser, and a set of actions for playlists, searches, DSP presets and
-sleep timers.
+sleep timers. Timelines turn Trakt lists in story order into Media Center playlists and track
+what you've watched.
 
 **Documentation:** <https://pwsh.github.io/jriver_homeassistant/>
 

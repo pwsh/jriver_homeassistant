@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Add timelines: public Trakt lists in story order, set up in the options with a Trakt client
+  ID. Each becomes a playlist under `Timelines` in Media Center, holding the movies you have, in
+  order. They are fetched once a day; a failed fetch keeps the last timeline.
+- Add `jriver.sync_timelines`, `jriver.list_timelines` and `jriver.list_timeline`, which give
+  each timeline's watched count and next movie.
+- Add `jriver.mark_watched`. Unmarking the movie marked last puts back its plays and last play
+  exactly.
+- Add `watched` and `resume_seconds` to `jriver.get_movie`.
+- Add a diagnostic sensor that counts the timeline movies Media Center hasn't, and repair issues
+  for when Trakt refuses the client ID or a list can't be fetched.
+
 ## 2.5.1
 
 - Sort `jriver.list_movies` A to Z ignoring accents too, so *Édith* is under E, not after Z.

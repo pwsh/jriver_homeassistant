@@ -9,9 +9,9 @@ nav_order: 5
 
 One device represents the server, in both single device and per zone mode. Every allowed zone
 gets a device too, in both modes, with the server as its `via_device`. The server device holds
-the server media player, the remote and the active zone, UI mode and version sensors; the zone
-devices hold that zone's playing now, playing now list and audio direct entities, plus the zone
-media player in per zone mode.
+the server media player, the remote and the active zone, UI mode, version and timeline sensors;
+the zone devices hold that zone's playing now, playing now list and audio direct entities, plus
+the zone media player in per zone mode.
 
 | Device | Name | Model |
 | --- | --- | --- |
@@ -30,6 +30,7 @@ so they take the device name directly. Using a server named `Music Room` and a z
 | Active zone | `sensor.music_room_active_zone` |
 | UI mode | `sensor.music_room_ui_mode` |
 | Version | `sensor.music_room_version` |
+| Timeline movies missing | `sensor.music_room_timeline_movies_missing` |
 | Zone media player (per zone mode) | `media_player.music_room_player` |
 | Playing now | `sensor.music_room_player_playing_now` |
 | Playing now list | `sensor.music_room_player_playing_now_list` |
@@ -49,6 +50,26 @@ are keyed by zone **id**, so renaming a zone in Media Center keeps its history.
 | Active zone | `sensor` | `enum` | — | yes | The active zone's name, or unknown if it is not in the current zone list | `id`: the active zone id |
 | UI mode | `sensor` | `enum` | diagnostic | yes | One of `unknown`, `no_ui`, `standard`, `mini`, `display`, `theater`, `cover`, `count` | `id`: the raw numeric mode |
 | Version | `sensor` | — | diagnostic | **no** | The Media Center version string | `platform`, `library_version`, `product_version` |
+| Timeline movies missing | `sensor` (unit `movies`) | — | diagnostic | yes | How many movies on the timelines Media Center hasn't | `timelines`, see below |
+
+### Timeline movies missing
+
+Only created when [timelines]({{ site.baseurl }}/options/#step-6-timelines) are set in the
+options. Its state counts the movies on all the timelines that aren't in your library. The
+`timelines` attribute has an entry per timeline, by name:
+
+```yaml
+timelines:
+  Marvel:
+    matched: 31                 # movies on the list that Media Center has
+    missing:                    # those it hasn't, as Title (year)
+      - The Incredible Hulk (2008)
+    synced: "2026-12-08T09:00:12.345678+00:00"   # last fetch from Trakt; null if never
+```
+
+It updates after every sync, and whenever a timeline is read and its matches have changed. It
+stays available while the server is off, because the counts come from what Home Assistant
+stored, not from Media Center.
 
 ## Per zone
 
