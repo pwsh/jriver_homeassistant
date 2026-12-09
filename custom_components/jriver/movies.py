@@ -41,6 +41,7 @@ _CODEC_NAMES = (("AAC", "AAC"), ("PCM", "PCM"))
 _HDR_FORMATS = (
     ("dolby_vision", re.compile(r"dolby")),
     ("hdr10_plus", re.compile(r"hdr10\+|hdr10 plus")),
+    ("hlg", re.compile(r"hlg")),
 )
 # what the first Audio Codec entry holds, lower case, for each kind, first match wins;
 # any other text is "other". JRiver writes Dolby Digital Plus as E-AC3.
@@ -61,13 +62,15 @@ _3D_NAME = re.compile(r"\(3d\)|\[3d\]", re.IGNORECASE)
 _FILE_NAME = re.compile(r"[^\\/]*$")
 
 
-def _words(*words: str) -> re.Pattern[str]:
+def _words(*words: str, digit_may_follow: bool = False) -> re.Pattern[str]:
     """Match any of the words standing alone, ignoring case.
 
     A space in a word also matches a dot, a dash or an underscore, as file names use them.
+    With digit_may_follow, a digit may follow the word, as in DD+5.1.
     """
     spelled = "|".join(re.escape(w).replace(r"\ ", r"[\s._-]") for w in words)
-    return re.compile(rf"(?<![a-z0-9])(?:{spelled})(?![a-z0-9])", re.IGNORECASE)
+    after = "[a-z]" if digit_may_follow else "[a-z0-9]"
+    return re.compile(rf"(?<![a-z0-9])(?:{spelled})(?!{after})", re.IGNORECASE)
 
 
 # the words in a file's own name, for each value, first match wins
@@ -81,6 +84,7 @@ _FILE_HDR = (
     ("dolby_vision", _words("DV", "DoVi", "Dolby Vision")),
     ("hdr10_plus", _words("HDR10+", "HDR10Plus", "HDR10P")),
     ("hdr10", _words("HDR10", "HDR")),
+    ("hlg", _words("HLG")),
 )
 _FILE_AUDIO = (
     ("atmos", _words("Atmos")),
@@ -88,11 +92,15 @@ _FILE_AUDIO = (
     ("truehd", _words("TrueHD")),
     ("dts_hd_ma", _words("DTS-HD MA", "DTS-HD.MA", "DTS-MA")),
     ("dts", _words("DTS")),
-    ("dd_plus", _words("DD+", "DDP", "E-AC-3", "E-AC3", "EAC3")),
-    ("dd", _words("DD", "AC3", "AC-3")),
+    ("dd_plus", _words("DD+", "DDP", digit_may_follow=True)),
+    ("dd_plus", _words("E-AC-3", "E-AC3", "EAC3")),
+    # after Dolby Digital Plus, as E-AC3 holds AC3 and DD+ holds DD
+    ("dd", _words("DD", digit_may_follow=True)),
+    ("dd", _words("AC3", "AC-3")),
     ("pcm", _words("PCM", "LPCM", "FLAC")),
 )
-_FILE_3D = _words("3D", "SBS", "HSBS", "MVC")
+# not 3D itself, as titles hold it: Step Up 3D
+_FILE_3D = _words("SBS", "HSBS", "MVC")
 
 # anything that isn't a letter or a digit, which a search treats as a space
 _NOT_WORD = re.compile(r"[\W_]+")
@@ -121,7 +129,7 @@ class Formats:
 
     # 2160p, 1080p, 720p or SD
     resolution: str | None = None
-    # dolby_vision, hdr10_plus, hdr10 or sdr
+    # dolby_vision, hdr10_plus, hdr10, hlg or sdr
     hdr: str | None = None
     # atmos, dtsx, truehd, dts_hd_ma, dts, dd_plus, dd, pcm or other
     audio: str | None = None
@@ -163,11 +171,14 @@ class Copy:
 
     @property
     def label(self) -> str | None:
-        """Describe the copy, such as 2160p HDR or 3D, or None if its size is unknown."""
+        """Describe the copy, such as 2160p HDR or 3D, or None if its size is unknown.
+
+        HDR is as in its formats, so a file name can tell it.
+        """
         if self.formats.is_3d:
             return "3D"
         name = _resolution_name(self.width)
-        return f"{name} HDR" if name and self.hdr else name
+        return f"{name} HDR" if name and self.formats.hdr not in (None, "sdr") else name
 
     @property
     def rank(self) -> tuple[bool, int, bool, int]:
@@ -322,7 +333,10 @@ def _first_match(rules: tuple[tuple[str, re.Pattern[str]], ...], text: str) -> s
 
 
 def is_3d(file: dict) -> bool:
-    """Return True for a 3D copy: its name is marked (3D) or [3D], or its file name says so."""
+    """Return True for a 3D copy, by its name or its file's own name.
+
+    The name is marked (3D) or [3D]; the file name says SBS, HSBS or MVC.
+    """
     return bool(_3D_NAME.search(str(file.get("Name") or ""))) or bool(
         _FILE_3D.search(_file_name(file))
     )

@@ -1386,11 +1386,10 @@ def test_a_3d_copy_keeps_empty_formats() -> None:
         {"Name": "Star Wars: Episode I - The Phantom Menace (3D)", "Filename": "a1b2c3.iso"},
         {"Name": "Avatar [3D]"},
         {"Name": "Avatar (3d)"},
-        {"Name": "Episode I", "Filename": r"\\SERVER\Movies\ZVEZDNYE_VOYNY_DISC_1_3D.iso"},
         {"Name": "Avatar", "Filename": r"\\SERVER\Movies\Avatar.HSBS.mkv"},
         {"Name": "Avatar", "Filename": r"\\SERVER\Movies\Avatar SBS.mkv"},
         {"Name": "Avatar", "Filename": r"\\SERVER\Movies\Avatar [MVC].mkv"},
-        {"Name": "Avatar", "Filename": "/mnt/movies/Avatar 3D.mkv"},
+        {"Name": "Avatar", "Filename": "/mnt/movies/Avatar.SBS.mkv"},
     ],
 )
 def test_a_3d_copy(file: dict) -> None:
@@ -1406,6 +1405,10 @@ def test_a_title_with_3d_in_it_isnt_a_3d_copy() -> None:
     assert not is_3d({"Name": "Dissolve", "Filename": r"\\SERVER\Movies\Disbsolve.mkv"})
     # a folder named 3D isn't the file's own name
     assert not is_3d({"Name": "Orbit", "Filename": r"\\SERVER\3D\Orbit.mkv"})
+    # nor is 3D in the file's own name, as titles hold it
+    assert not is_3d({"Name": "Step Up 3D", "Filename": r"\\SERVER\Movies\Step Up 3D (2010).mkv"})
+    assert not is_3d({"Name": "Step Up", "Filename": "Step Up 3D (2010).mkv"})
+    assert not is_3d({"Name": "Episode I", "Filename": "ZVEZDNYE_VOYNY_DISC_1_3D.iso"})
     assert not is_3d({})
 
 
@@ -1435,7 +1438,8 @@ async def test_a_3d_copy_is_never_the_best_copy(fake_server: FakeMediaServer) ->
         ("HDR Format", "HDR10+", "hdr10_plus"),
         ("HDR Format", "HDR10 Plus", "hdr10_plus"),
         ("HDR Format", "HDR10", "hdr10"),
-        ("HDR Format", "HLG", "hdr10"),
+        ("HDR Format", "HLG", "hlg"),
+        ("HDR Format", "Unknown HDR", "hdr10"),
         # Audio Codec, every value the library holds
         ("Audio Codec", "AAC LC", "other"),
         ("Audio Codec", "E-AC3", "dd_plus"),
@@ -1491,6 +1495,7 @@ async def test_a_3d_copy_is_never_the_best_copy(fake_server: FakeMediaServer) ->
         ("Filename", "Orbit HDR10P.mkv", "hdr10_plus"),
         ("Filename", "Orbit HDR10.mkv", "hdr10"),
         ("Filename", "Orbit HDR.mkv", "hdr10"),
+        ("Filename", "Orbit HLG.mkv", "hlg"),
         ("Filename", "Orbit Atmos.mkv", "atmos"),
         ("Filename", "Orbit DTS:X.mkv", "dtsx"),
         ("Filename", "Orbit DTS-X.mkv", "dtsx"),
@@ -1502,6 +1507,10 @@ async def test_a_3d_copy_is_never_the_best_copy(fake_server: FakeMediaServer) ->
         ("Filename", "Orbit DTS.mkv", "dts"),
         ("Filename", "Orbit DD+ 5.1.mkv", "dd_plus"),
         ("Filename", "Orbit DDP.mkv", "dd_plus"),
+        # a digit may follow DD+, DDP and DD, as in DD+5.1
+        ("Filename", "Orbit DD+5.1.mkv", "dd_plus"),
+        ("Filename", "Orbit.DDP5.1.mkv", "dd_plus"),
+        ("Filename", "Orbit.DD5.1.mkv", "dd"),
         ("Filename", "Orbit E-AC-3.mkv", "dd_plus"),
         ("Filename", "Orbit EAC3.mkv", "dd_plus"),
         ("Filename", "Orbit E-AC3.mkv", "dd_plus"),
@@ -1525,6 +1534,14 @@ def test_each_audio_and_hdr_value(field: str, value: str, expected: str | None) 
     formats = parse_formats({"Key": 1, field: value}).as_dict()
     found = [v for k, v in formats.items() if k != "3d" and v not in (None, "sdr")]
     assert found == ([expected] if expected else [])
+
+
+def test_the_label_names_hdr_from_the_file_name() -> None:
+    """A copy whose HDR is known only from its file name is labelled HDR too."""
+    file = {"Key": 1, "Dimensions": "3840 x 2160", "Filename": r"\\SERVER\Movies\Orbit [DV].mkv"}
+    assert parse_copy(file).label == "2160p HDR"
+    assert parse_copy({"Key": 1, "Dimensions": "3840 x 2160"}).label == "2160p"
+    assert parse_copy({"Key": 1, "Filename": "Orbit [DV].mkv"}).label is None
 
 
 def test_sdr_needs_a_known_resolution() -> None:
