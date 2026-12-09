@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
+import voluptuous as vol
 
 from custom_components.jriver.const import (
     CONF_DEVICE_PER_ZONE,
@@ -14,6 +17,7 @@ from custom_components.jriver.const import (
     CONF_TURN_OFF_BEHAVIOUR,
     DOMAIN,
     SERVICE_ADJUST_VOLUME,
+    SERVICE_GO_TO_CHAPTER,
     SERVICE_PLAY_SEARCH,
     SERVICE_SEEK_RELATIVE,
 )
@@ -466,3 +470,96 @@ async def test_turn_off_can_close_program(
     await setup_integration(hass, entry)
     await _call(hass, MP_DOMAIN, SERVICE_TURN_OFF, entity_id=ENTITY)
     assert mock_media_server.calls_to("send_mcc")[0][0][0] is MCC.CLOSE_PROGRAM
+
+
+# -- go_to_chapter -----------------------------------------------------------------
+
+# Playback/Info for The Phantom Menace, read from a real JRiver
+CHAPTER_FIXTURE = json.loads(
+    (Path(__file__).parent / "fixtures/playback/chapter_list.json").read_text()
+)
+# chapter 20, '"Begin the Race"', starts at 58:28.588
+BEGIN_THE_RACE_MS = 3508588
+
+
+@pytest.fixture
+async def movie_playing(hass: HomeAssistant, mock_media_server: FakeMediaServer):
+    """The Phantom Menace plays at 36:30, in chapter 15 (JRiver's 14)."""
+    mock_media_server.playback[10] = make_playback_info(
+        mock_media_server.zones[0],
+        file_key=126,
+        Name=CHAPTER_FIXTURE["Name"],
+        DurationMS=CHAPTER_FIXTURE["DurationMS"],
+        PositionMS=2190000,
+        Chapter=CHAPTER_FIXTURE["Chapter"],
+        ChapterList=CHAPTER_FIXTURE["ChapterList"],
+        **{"Media Type": "Video", "Media Sub Type": "Movie"},
+    )
+    return await setup_integration(hass, build_entry())
+
+
+@pytest.mark.parametrize("moves", [{"chapter", "position"}, {"chapter"}, {"position"}])
+async def test_go_to_chapter_jumps(
+    hass: HomeAssistant, movie_playing, mock_media_server: FakeMediaServer, moves: set[str]
+) -> None:
+    """JRiver follows the jump: one chapter jump, one fresh read, no seek."""
+    mock_media_server.chapter_jump_moves = moves
+    mock_media_server.calls.clear()
+    await _call(hass, DOMAIN, SERVICE_GO_TO_CHAPTER, entity_id=ENTITY, number=20)
+    assert [args[0] for args, _ in mock_media_server.calls_to("set_chapter")] == [20]
+    names = [name for name, _, _ in mock_media_server.calls]
+    assert names.index("get_playback_info") > names.index("set_chapter")
+    assert not mock_media_server.called("media_seek")
+
+
+async def test_go_to_chapter_seeks_when_jriver_ignores_it(
+    hass: HomeAssistant, movie_playing, mock_media_server: FakeMediaServer
+) -> None:
+    """JRiver leaves the chapter and position as they were: seek to the chapter's start."""
+    await _call(hass, DOMAIN, SERVICE_GO_TO_CHAPTER, entity_id=ENTITY, number=20)
+    assert len(mock_media_server.calls_to("set_chapter")) == 1
+    assert [args[0] for args, _ in mock_media_server.calls_to("media_seek")] == [
+        BEGIN_THE_RACE_MS
+    ]
+
+
+async def test_go_to_chapter_seeks_when_jriver_lands_elsewhere(
+    hass: HomeAssistant, movie_playing, mock_media_server: FakeMediaServer
+) -> None:
+    """More than 3 seconds after the chapter's start isn't at it."""
+    mock_media_server.playback[10].position_ms = BEGIN_THE_RACE_MS + 3001
+    await _call(hass, DOMAIN, SERVICE_GO_TO_CHAPTER, entity_id=ENTITY, number=20)
+    assert [args[0] for args, _ in mock_media_server.calls_to("media_seek")] == [
+        BEGIN_THE_RACE_MS
+    ]
+
+
+async def test_go_to_a_chapter_the_file_hasnt_is_refused(
+    hass: HomeAssistant, movie_playing, mock_media_server: FakeMediaServer
+) -> None:
+    """Chapter 99 of a 50 chapter movie: refused, nothing sent."""
+    with pytest.raises(ServiceValidationError) as err:
+        await _call(hass, DOMAIN, SERVICE_GO_TO_CHAPTER, entity_id=ENTITY, number=99)
+    assert err.value.translation_key == "unknown_chapter"
+    assert not mock_media_server.called("set_chapter")
+    assert not mock_media_server.called("media_seek")
+
+
+async def test_go_to_a_chapter_of_a_file_without_chapters_is_refused(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """A song has no chapters, so even chapter 1 is refused."""
+    with pytest.raises(ServiceValidationError) as err:
+        await _call(hass, DOMAIN, SERVICE_GO_TO_CHAPTER, entity_id=ENTITY, number=1)
+    assert err.value.translation_key == "unknown_chapter"
+    assert not mock_media_server.called("set_chapter")
+    assert not mock_media_server.called("media_seek")
+
+
+async def test_chapter_numbers_start_at_1(
+    hass: HomeAssistant, movie_playing, mock_media_server: FakeMediaServer
+) -> None:
+    """Chapter 0 doesn't pass the schema."""
+    with pytest.raises(vol.Invalid):
+        await _call(hass, DOMAIN, SERVICE_GO_TO_CHAPTER, entity_id=ENTITY, number=0)
+    assert not mock_media_server.called("set_chapter")

@@ -83,6 +83,8 @@ MIN_RESUME_SECONDS: Final = 120
 RESUME_END_FRACTION: Final = 0.95
 # how old, in seconds, the movie list may be when a timeline is built
 TIMELINE_MAX_AGE: Final = 15
+# a chapter jump has landed if the position is this many ms or less after the start
+CHAPTER_LANDING_MS: Final = 3000
 # JRiver counts a play near the end, so a counted movie is watched despite its bookmark
 WATCHED_NEEDS_NO_BOOKMARK: Final = False
 # Trakt lists in story order, offered the first time the timelines step is shown
@@ -147,6 +149,7 @@ SERVICE_ADD_SEARCH: Final = "append_search_results_to_playlist"
 SERVICE_PLAY_PLAYLIST: Final = "play_playlist"
 SERVICE_PLAY_SEARCH: Final = "play_search"
 SERVICE_SEEK_RELATIVE: Final = "seek_relative"
+SERVICE_GO_TO_CHAPTER: Final = "go_to_chapter"
 SERVICE_ADJUST_VOLUME: Final = "adjust_volume"
 SERVICE_ACTIVATE_ZONE: Final = "activate_zone"
 SERVICE_SEND_MCC: Final = "send_mcc"
@@ -166,6 +169,7 @@ ATTR_PLAYLIST_PATH: Final = "playlist_path"
 ATTR_QUERY: Final = "query"
 ATTR_PLAY_MODE: Final = "play_mode"
 ATTR_SEEK_DURATION: Final = "seek_duration"
+ATTR_NUMBER: Final = "number"
 ATTR_DELTA: Final = "delta"
 ATTR_ZONE_NAME: Final = "zone_name"
 ATTR_MCC_COMMAND: Final = "command"

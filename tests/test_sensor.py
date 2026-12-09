@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.jriver.const import CONF_DEVICE_ZONES
 from custom_components.jriver.mcws import ViewMode
+from custom_components.jriver.sensor import JRiverPlayingNowSensor
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
@@ -110,3 +114,77 @@ async def test_playing_now_sensor_zone_name_fallback(
     await hass.async_block_till_done()
     state = hass.states.get("sensor.phosphorus_player_playing_now")
     assert state.attributes["zone_name"] == "Player"
+
+
+# Playback/Info for The Phantom Menace, read from a real JRiver
+CHAPTER_FIXTURE = json.loads(
+    (Path(__file__).parent / "fixtures/playback/chapter_list.json").read_text()
+)
+PLAYING_NOW = "sensor.phosphorus_player_playing_now"
+
+
+def phantom_menace(key: int, **fields: str) -> dict:
+    """One copy of The Phantom Menace, as Files/Search gives it."""
+    return {
+        "Key": key,
+        "Name": "Star Wars: Episode I - The Phantom Menace",
+        "Media Type": "Video",
+        "Media Sub Type": "Movie",
+        "TheMovieDB Movie ID": 1893,
+        **fields,
+    }
+
+
+async def test_playing_now_lists_chapters_and_formats(
+    hass: HomeAssistant, mock_media_server: FakeMediaServer
+) -> None:
+    """The playing copy's chapters, and its formats, not the best copy's."""
+    mock_media_server.search_results = [
+        phantom_menace(
+            126,
+            **{
+                "Dimensions": "3840 x 2160",
+                "HDR Format": "DolbyVision Profile 8.1, HDR10-compatible",
+                "Audio Codec": "TrueHD Atmos;AC-3;AC-3;AC-3",
+            },
+        ),
+        phantom_menace(477972, **{"Dimensions": "1920 x 818", "Audio Codec": "DTS-ES;AC-3;AC-3"}),
+    ]
+    mock_media_server.playback[10] = make_playback_info(
+        mock_media_server.zones[0],
+        file_key=477972,
+        Chapter=CHAPTER_FIXTURE["Chapter"],
+        ChapterList=CHAPTER_FIXTURE["ChapterList"],
+    )
+    entry = await setup_integration(hass, build_entry())
+    await entry.runtime_data.movies.refresh(0)
+    await entry.runtime_data.coordinator.async_refresh()
+    await hass.async_block_till_done()
+
+    attributes = hass.states.get(PLAYING_NOW).attributes
+    assert len(attributes["chapters"]) == 50
+    assert attributes["chapters"][0] == {"number": 1, "name": "Opening Logos", "start": 0}
+    assert attributes["chapter"] == 14
+    assert attributes["formats"] == {
+        "resolution": "1080p",
+        "hdr": "sdr",
+        "audio": "dts",
+        "3d": False,
+    }
+
+
+async def test_playing_now_has_no_formats_for_a_song(
+    hass: HomeAssistant, init_integration: MockConfigEntry
+) -> None:
+    """A file that isn't a listed movie has no formats, and no chapters."""
+    await init_integration.runtime_data.movies.refresh(0)
+    await init_integration.runtime_data.coordinator.async_refresh()
+    await hass.async_block_till_done()
+    attributes = hass.states.get(PLAYING_NOW).attributes
+    assert attributes["formats"] is None
+    assert attributes["chapters"] == []
+
+
+async def test_chapters_arent_recorded() -> None:
+    """Fifty chapters on every track change would fill the database."""
+    assert "chapters" in JRiverPlayingNowSensor._unrecorded_attributes

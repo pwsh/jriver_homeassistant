@@ -20,6 +20,7 @@ from custom_components.jriver.mcws import (
     Zone,
 )
 from custom_components.jriver.mcws.mcc import MCC
+from custom_components.jriver.mcws.server import DEFAULT_PLAYBACK_FIELDS
 
 from .conftest import FAILURE, OK
 
@@ -322,6 +323,29 @@ async def test_position(fake, make_server) -> None:
     assert fake.params("Playback/Position")["Position"] == "8000"
     assert await ms.seek_relative(-9000) is True
     assert fake.params("Playback/Position")["Position"] == "0"
+
+
+async def test_set_chapter_sends_mode_chapter(fake, make_server) -> None:
+    """Chapter 1 is JRiver's chapter 0, as JRiver counts from 0."""
+    fake.set("Playback/Position", OK)
+    ms = await make_server()
+    assert await ms.set_chapter(15, zone=Zone({"ZoneID0": "10081"}, 0, 10081)) is True
+    params = fake.params("Playback/Position")
+    assert params["Mode"] == "Chapter"
+    assert params["Position"] == "14"
+    assert params["Zone"] == "10081"
+
+
+async def test_set_chapter_failure(fake, make_server) -> None:
+    """A refused jump is False."""
+    fake.set("Playback/Position", FAILURE)
+    ms = await make_server()
+    assert await ms.set_chapter(1) is False
+
+
+def test_chapter_list_isnt_asked_for_by_field() -> None:
+    """Asking for ChapterList in Fields makes JRiver leave it out."""
+    assert "ChapterList" not in DEFAULT_PLAYBACK_FIELDS
 
 
 async def test_repeat(fake, make_server) -> None:

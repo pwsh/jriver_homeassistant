@@ -256,6 +256,9 @@
     },
     "unknown_timeline": {
       "message": "There's no timeline with the id {id}."
+    },
+    "unknown_chapter": {
+      "message": "The playing file has no chapter {number}."
     }
   },
   "services": {
@@ -300,6 +303,16 @@
         "seek_duration": {
           "name": "Seek amount",
           "description": "Number of seconds to seek forwards or backwards."
+        }
+      }
+    },
+    "go_to_chapter": {
+      "name": "Go to chapter",
+      "description": "Jumps to a chapter of the playing file.",
+      "fields": {
+        "number": {
+          "name": "Chapter",
+          "description": "The chapter's number. The first chapter is 1."
         }
       }
     },

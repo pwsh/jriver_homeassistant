@@ -43,6 +43,7 @@ from .const import (
     ATTR_MCC_COMMAND,
     ATTR_MCC_PARAMETER,
     ATTR_MINUTES,
+    ATTR_NUMBER,
     ATTR_OFFSET,
     ATTR_PLAY_MODE,
     ATTR_PLAYLIST_PATH,
@@ -120,6 +121,10 @@ MC_PLAY_SEARCH_SCHEMA: VolDictType = {
     vol.Optional(ATTR_PLAY_MODE, default="replace"): vol.In(list(PLAY_MODES)),
 }
 MC_SEEK_RELATIVE_SCHEMA: VolDictType = {vol.Required(ATTR_SEEK_DURATION): vol.Coerce(float)}
+# chapters count from 1, whatever JRiver counts from
+MC_GO_TO_CHAPTER_SCHEMA: VolDictType = {
+    vol.Required(ATTR_NUMBER): vol.All(vol.Coerce(int), vol.Range(min=1))
+}
 MC_ADJUST_VOLUME_SCHEMA: VolDictType = {
     vol.Required(ATTR_DELTA): vol.All(vol.Coerce(int), vol.Range(min=-100, max=100))
 }

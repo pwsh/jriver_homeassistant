@@ -39,6 +39,7 @@ from .models import (
     Zone,
     _as_int,
     _safe_enum,
+    jriver_chapter_number,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -49,6 +50,8 @@ ONE_DAY_IN_SECONDS = 60 * 60 * 24
 # Playlist/AddFiles takes keys in the URL, so long lists go in batches of this size.
 PLAYLIST_ADD_BATCH = 200
 
+# ChapterList isn't a file field: Playback/Info sends it unasked, and leaves it out
+# when it is named in Fields.
 DEFAULT_PLAYBACK_FIELDS = [
     "Media Type",
     "Media Sub Type",
@@ -342,6 +345,18 @@ class MediaServer:
         ok, _ = await self._conn.get_as_dict(
             "Playback/Position",
             params={"Position": position, **self._zone_params(zone)},
+        )
+        return ok
+
+    async def set_chapter(self, number: int, zone: Zone | str | None = None) -> bool:
+        """Jump to a chapter of the playing file, counted from 1."""
+        ok, _ = await self._conn.get_as_dict(
+            "Playback/Position",
+            params={
+                "Mode": "Chapter",
+                "Position": jriver_chapter_number(number),
+                **self._zone_params(zone),
+            },
         )
         return ok
 

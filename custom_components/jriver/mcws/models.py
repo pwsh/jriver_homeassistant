@@ -10,11 +10,13 @@ from dataclasses import dataclass, field
 import datetime
 from enum import Enum, IntEnum, StrEnum
 import logging
+import re
 
 _LOGGER = logging.getLogger(__name__)
 
 __all__ = [
     "AudioPath",
+    "Chapter",
     "KeyCommand",
     "LibraryField",
     "MediaServerInfo",
@@ -29,6 +31,8 @@ __all__ = [
     "ShuffleMode",
     "ViewMode",
     "Zone",
+    "jriver_chapter_number",
+    "parse_chapter_list",
 ]
 
 
@@ -247,6 +251,55 @@ class MediaServerInfo:
         return self.platform.lower().startswith(("mac", "osx", "os x"))
 
 
+@dataclass(frozen=True, slots=True)
+class Chapter:
+    """One chapter of the playing file."""
+
+    # counts from 1, whatever JRiver counts from
+    number: int
+    # "" when JRiver gives none
+    name: str
+    start_ms: int
+
+
+def jriver_chapter_number(number: int) -> int:
+    """Return JRiver's number for chapter ``number`` (counted from 1).
+
+    Playback/Info's Chapter counts from 0, read live. Playback/Position with
+    Mode=Chapter is taken to count the same way, which isn't yet checked live;
+    go_to_chapter seeks to the chapter's start if the jump lands elsewhere.
+    This is the one place the two counts meet.
+    """
+    return number - 1
+
+
+# H:MM:SS or HH:MM:SS, with up to three digits of milliseconds
+_CHAPTER_TIME = re.compile(r"(\d{1,2}):([0-5]\d):([0-5]\d)(?:\.(\d{1,3}))?")
+
+
+def parse_chapter_list(text: str | None) -> list[Chapter]:
+    """Read Playback/Info's ChapterList: each chapter's name, a tab and its start.
+
+    The chapters are joined by "|", as in "Opening Logos\t00:00:00.000|Next\t00:00:21.771".
+    Text that isn't such a list throughout gives no chapters, never an error.
+    """
+    if not text:
+        return []
+    chapters: list[Chapter] = []
+    for number, entry in enumerate(text.split("|"), 1):
+        name, tab, time = entry.rpartition("\t")
+        match = _CHAPTER_TIME.fullmatch(time.strip()) if tab else None
+        if match is None:
+            return []
+        hours, minutes, seconds, millis = match.groups()
+        start_ms = (
+            (int(hours) * 3600 + int(minutes) * 60 + int(seconds)) * 1000
+            + int((millis or "").ljust(3, "0"))
+        )
+        chapters.append(Chapter(number, name.strip(), start_ms))
+    return chapters
+
+
 class PlaybackInfo:
     """The state of playback in a zone, from ``Playback/Info``."""
 
@@ -277,7 +330,9 @@ class PlaybackInfo:
         self.bitdepth: int = _as_int(resp_info.get("Bitdepth"), 0)
         self.sample_rate: int = _as_int(resp_info.get("SampleRate"), 0)
         self.channels: int = _as_int(resp_info.get("Channels"), 0)
+        # JRiver's own number, which counts from 0; chapters count from 1
         self.chapter: int = _as_int(resp_info.get("Chapter"), 0)
+        self.chapters: list[Chapter] = parse_chapter_list(resp_info.get("ChapterList"))
         self.volume: float = _as_float(resp_info.get("Volume"), 0.0)
         self.volume_display: str = resp_info.get("VolumeDisplay") or ""
         self.muted: bool = self.volume_display == "Muted"
@@ -345,6 +400,10 @@ class PlaybackInfo:
             "sample_rate": self.sample_rate,
             "channels": self.channels,
             "chapter": self.chapter,
+            "chapters": [
+                {"number": c.number, "name": c.name, "start": c.start_ms // 1000}
+                for c in self.chapters
+            ],
             "lip_sync_adjustment_ms": self.lip_sync_adjustment_ms,
             "rating": self.rating,
             "linked_zones": self.linked_zones,

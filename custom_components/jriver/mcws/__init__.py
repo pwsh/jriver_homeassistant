@@ -52,6 +52,7 @@ from .discovery import load_media_server, resolve_access_key, try_connect
 from .mcc import MCC
 from .models import (
     AudioPath,
+    Chapter,
     KeyCommand,
     LibraryField,
     MediaServerInfo,
@@ -66,6 +67,8 @@ from .models import (
     ShuffleMode,
     ViewMode,
     Zone,
+    jriver_chapter_number,
+    parse_chapter_list,
 )
 from .server import MediaServer
 
@@ -75,6 +78,7 @@ __all__ = [
     "BrowsePath",
     "BrowseRule",
     "CannotConnectError",
+    "Chapter",
     "InvalidAccessKeyError",
     "InvalidAuthError",
     "InvalidRequestError",
@@ -98,8 +102,10 @@ __all__ = [
     "Zone",
     "convert_browse_rules",
     "get_mcws_connection",
+    "jriver_chapter_number",
     "load_media_server",
     "parse_browse_paths_from_text",
+    "parse_chapter_list",
     "resolve_access_key",
     "search_for_path",
     "try_connect",

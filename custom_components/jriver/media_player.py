@@ -27,10 +27,12 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .browse_media import browse_nodes, media_source_content_filter
 from .const import (
+    CHAPTER_LANDING_MS,
     DOMAIN,
     KIND_MEDIA_PLAYER,
     SERVICE_ADD_SEARCH,
     SERVICE_ADJUST_VOLUME,
+    SERVICE_GO_TO_CHAPTER,
     SERVICE_PLAY_PLAYLIST,
     SERVICE_PLAY_SEARCH,
     SERVICE_SEEK_RELATIVE,
@@ -46,6 +48,7 @@ from .mcws import (
     RepeatMode,
     ShuffleMode,
     Zone,
+    jriver_chapter_number,
     parse_browse_paths_from_text,
 )
 from .media_types import translate_to_media_type
@@ -53,6 +56,7 @@ from .models import JRiverConfigEntry
 from .services import (
     MC_ADD_SEARCH_SCHEMA,
     MC_ADJUST_VOLUME_SCHEMA,
+    MC_GO_TO_CHAPTER_SCHEMA,
     MC_PLAY_PLAYLIST_SCHEMA,
     MC_PLAY_SEARCH_SCHEMA,
     MC_SEEK_RELATIVE_SCHEMA,
@@ -141,6 +145,9 @@ async def async_setup_entry(
     )
     platform.async_register_entity_service(
         SERVICE_ADJUST_VOLUME, MC_ADJUST_VOLUME_SCHEMA, "async_adjust_volume"
+    )
+    platform.async_register_entity_service(
+        SERVICE_GO_TO_CHAPTER, MC_GO_TO_CHAPTER_SCHEMA, "async_go_to_chapter"
     )
 
     runtime = entry.runtime_data
@@ -508,6 +515,31 @@ class JRiverMediaPlayer(MediaServerEntity, MediaPlayerEntity):
         if info.duration_ms and info.duration_ms > 0:
             position = min(position, info.duration_ms)
         await self.server.media_seek(position, zone=self._target)
+
+    @cmd
+    async def async_go_to_chapter(self, number: int) -> None:
+        """Jump to a chapter of the playing file, counted from 1.
+
+        If JRiver lands neither in that chapter nor within a few seconds after its
+        start, seek to the start instead.
+        """
+        info = self._info
+        chapter = next((c for c in info.chapters if c.number == number), None) if info else None
+        if chapter is None:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="unknown_chapter",
+                translation_placeholders={"number": str(number)},
+            )
+        await self.server.set_chapter(number, zone=self._target)
+        now = await self.server.get_playback_info(
+            self._target, extra_fields=self._entry.runtime_data.extra_fields
+        )
+        if now.chapter == jriver_chapter_number(number):
+            return
+        if 0 <= now.position_ms - chapter.start_ms <= CHAPTER_LANDING_MS:
+            return
+        await self.server.media_seek(chapter.start_ms, zone=self._target)
 
     @cmd
     async def async_adjust_volume(self, delta: int) -> None:

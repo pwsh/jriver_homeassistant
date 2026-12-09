@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import datetime
+import json
+from pathlib import Path
 
 import pytest
 
@@ -15,7 +17,12 @@ from custom_components.jriver.mcws import (
     Zone,
 )
 from custom_components.jriver.mcws.mcc import MCC
-from custom_components.jriver.mcws.models import parse_version
+from custom_components.jriver.mcws.models import Chapter, parse_chapter_list, parse_version
+
+# Playback/Info for The Phantom Menace, read from a real JRiver
+FIXTURE = json.loads(
+    (Path(__file__).parents[1] / "fixtures/playback/chapter_list.json").read_text()
+)
 
 ALIVE = {
     "RuntimeGUID": "{123456}",
@@ -259,3 +266,69 @@ def test_mcc_constants() -> None:
     assert MCC.STOP_AFTER_CURRENT_FILE == 10036
     assert MCC.STOP_AFTER_DELAY == 10067
     assert MCC.SET_MODE == 22009
+
+
+def test_parse_the_recorded_chapter_list() -> None:
+    """Every chapter JRiver sent, numbered from 1, with its name and start."""
+    chapters = parse_chapter_list(FIXTURE["ChapterList"])
+    assert len(chapters) == 50
+    assert chapters[0] == Chapter(1, "Opening Logos", 0)
+    assert chapters[1] == Chapter(2, "The Phantom Menace", 21771)
+    assert chapters[14] == Chapter(15, "Fateful Meetings", 2152400)
+    assert chapters[-1] == Chapter(50, "End Credits", 7794202)
+    assert [c.number for c in chapters] == list(range(1, len(chapters) + 1))
+    assert all(a.start_ms < b.start_ms for a, b in zip(chapters, chapters[1:], strict=False))
+
+
+def test_a_chapter_name_keeps_its_quotes() -> None:
+    """A name is taken as JRiver gives it."""
+    chapters = parse_chapter_list(FIXTURE["ChapterList"])
+    assert '"Begin the Race"' in [c.name for c in chapters]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("A\t1:02:03", [Chapter(1, "A", 3723000)]),
+        ("A\t01:02:03.5", [Chapter(1, "A", 3723500)]),
+        ("A\t00:00:00.000|\t00:10:00.000", [Chapter(1, "A", 0), Chapter(2, "", 600000)]),
+    ],
+)
+def test_other_time_forms(text: str, expected: list[Chapter]) -> None:
+    """H:MM:SS and no milliseconds are read too, and a missing name is empty."""
+    assert parse_chapter_list(text) == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        None,
+        "",
+        "garbage",
+        "1|",
+        "||||",
+        "A\t00:00:00.000|B",
+        "A\t00:61:00.000",
+        "A\t1:2:3",
+        "A\t00:00:00.0000",
+        "A\t-1:00:00",
+    ],
+)
+def test_a_chapter_list_it_cant_read_is_empty(text: str | None) -> None:
+    """Text that isn't a chapter list throughout gives no chapters, and no error."""
+    assert parse_chapter_list(text) == []
+
+
+def test_playback_info_reads_the_chapters() -> None:
+    """The recorded reply gives 50 chapters, and JRiver's own chapter number."""
+    info = PlaybackInfo(FIXTURE)
+    assert len(info.chapters) == 50
+    assert info.chapter == 14
+    assert PlaybackInfo({}).chapters == []
+
+
+def test_as_dict_lists_chapters_in_seconds() -> None:
+    """Each chapter is a number, a name and a start in whole seconds."""
+    chapters = PlaybackInfo(FIXTURE).as_dict()["chapters"]
+    assert chapters[1] == {"number": 2, "name": "The Phantom Menace", "start": 21}
+    assert chapters[-1] == {"number": 50, "name": "End Credits", "start": 7794}

@@ -143,6 +143,8 @@ class JRiverPlayingNowSensor(MediaServerEntity, SensorEntity):
     """Expose what is playing in a zone."""
 
     _attr_translation_key = KIND_PLAYING_NOW
+    # a movie's chapters run to fifty or more, too many to record on every change
+    _unrecorded_attributes = frozenset({"chapters"})
 
     def __init__(
         self,
@@ -175,7 +177,17 @@ class JRiverPlayingNowSensor(MediaServerEntity, SensorEntity):
             zone = self.data.zone_for(self._zone_id)
             attributes["zone_name"] = zone.name if zone else ""
         attributes["is_active"] = self.data.active_zone_id == self._zone_id
+        attributes["formats"] = self._formats(info.file_key)
         return attributes
+
+    def _formats(self, file_key: int) -> dict | None:
+        """Return the playing copy's formats, or None if it isn't a listed movie.
+
+        Only a list already loaded is used: this never reads the library.
+        """
+        movie = self._entry.runtime_data.movies.peek(file_key)
+        copy = next((c for c in movie.copies if c.key == file_key), None) if movie else None
+        return copy.formats.as_dict() if copy else None
 
 
 class JRiverPlaylistSensor(MediaServerEntity, SensorEntity):

@@ -159,6 +159,9 @@
     "server_unreachable": {
       "message": "{server} can't be reached."
     },
+    "unknown_chapter": {
+      "message": "The playing file has no chapter {number}."
+    },
     "unknown_entity": {
       "message": "{entity_id} is not a JRiver Media Center entity."
     },
@@ -338,6 +341,16 @@
         }
       },
       "name": "Get the playing now list"
+    },
+    "go_to_chapter": {
+      "description": "Jumps to a chapter of the playing file.",
+      "fields": {
+        "number": {
+          "description": "The chapter's number. The first chapter is 1.",
+          "name": "Chapter"
+        }
+      },
+      "name": "Go to chapter"
     },
     "list_genres": {
       "description": "Returns the genres that have at least one movie.",

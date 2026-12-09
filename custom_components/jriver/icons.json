@@ -46,6 +46,9 @@
     "get_playlist": {
       "service": "mdi:playlist-music"
     },
+    "go_to_chapter": {
+      "service": "mdi:format-list-numbered"
+    },
     "list_genres": {
       "service": "mdi:tag-multiple"
     },

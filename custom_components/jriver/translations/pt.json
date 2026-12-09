@@ -173,6 +173,9 @@
     },
     "unknown_timeline": {
       "message": "Não existe nenhuma linha temporal com o id {id}."
+    },
+    "unknown_chapter": {
+      "message": "O ficheiro em reprodução não tem o capítulo {number}."
     }
   },
   "options": {
@@ -584,6 +587,16 @@
         }
       },
       "name": "Marcar como visto"
+    },
+    "go_to_chapter": {
+      "description": "Salta para um capítulo do ficheiro em reprodução.",
+      "fields": {
+        "number": {
+          "description": "O número do capítulo. O primeiro capítulo é o 1.",
+          "name": "Capítulo"
+        }
+      },
+      "name": "Ir para o capítulo"
     }
   },
   "issues": {

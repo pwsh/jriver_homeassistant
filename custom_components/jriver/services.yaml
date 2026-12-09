@@ -61,6 +61,21 @@ seek_relative:
           mode: box
           unit_of_measurement: s
 
+go_to_chapter:
+  target:
+    entity:
+      integration: jriver
+      domain: media_player
+  fields:
+    number:
+      required: true
+      example: 5
+      selector:
+        number:
+          min: 1
+          max: 999
+          mode: box
+
 adjust_volume:
   target:
     entity:

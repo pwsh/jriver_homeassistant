@@ -29,7 +29,7 @@ from custom_components.jriver.const import (
     SERVICE_MARK_WATCHED,
     SERVICE_SYNC_TIMELINES,
 )
-from custom_components.jriver.mcws import CannotConnectError, MediaServerError
+from custom_components.jriver.mcws import CannotConnectError, MediaServerError, PlaybackState
 from custom_components.jriver.timelines import TimelineConfig, parse_timelines
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
@@ -37,7 +37,13 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.util import dt as dt_util
 
-from .conftest import ACCESS_KEY, FakeMediaServer, build_entry, setup_integration
+from .conftest import (
+    ACCESS_KEY,
+    FakeMediaServer,
+    build_entry,
+    make_playback_info,
+    setup_integration,
+)
 
 FIXTURES = Path(__file__).parent / "fixtures/trakt"
 ITEMS: list[dict] = json.loads((FIXTURES / "list_items.json").read_text())
@@ -896,6 +902,68 @@ async def test_list_timeline_reads_play_state_within_15_seconds(
     assert await watched() == [True, False]
     freezer.tick(11)
     assert await watched() == [True, True]
+
+
+async def zone_plays(
+    hass: HomeAssistant,
+    entry: MockConfigEntry,
+    server: FakeMediaServer,
+    key: int,
+    state: PlaybackState = PlaybackState.PLAYING,
+) -> None:
+    """Have the Player zone hold this file in this state, and poll it."""
+    server.playback[10] = make_playback_info(server.zones[0], state=state, file_key=key)
+    await entry.runtime_data.coordinator.async_refresh()
+    await hass.async_block_till_done()
+
+
+@pytest.mark.parametrize(
+    ("first", "then", "reads"),
+    [
+        # a movie stops, or another file follows it: read again at once
+        (KEY_SW1, (KEY_SW1, PlaybackState.STOPPED), 1),
+        (KEY_SW1, (KEY_SW2, PlaybackState.PLAYING), 1),
+        (KEY_SW1, (-1, PlaybackState.STOPPED), 1),
+        # still playing, or paused: nothing changed
+        (KEY_SW1, (KEY_SW1, PlaybackState.PLAYING), 0),
+        (KEY_SW1, (KEY_SW1, PlaybackState.PAUSED), 0),
+        # music isn't a movie, so its play state isn't listed
+        (100, (100, PlaybackState.STOPPED), 0),
+        (100, (101, PlaybackState.PLAYING), 0),
+    ],
+)
+async def test_stopping_a_movie_reads_its_play_state_fresh(
+    hass: HomeAssistant,
+    two_timelines: MockConfigEntry,
+    mock_media_server: FakeMediaServer,
+    first: int,
+    then: tuple[int, PlaybackState],
+    reads: int,
+) -> None:
+    """A stop shows in the next list, not up to 15 seconds later.
+
+    The library was read at setup, so the first list reads nothing; the second
+    reads it again only after a movie stopped or changed.
+    """
+    await zone_plays(hass, two_timelines, mock_media_server, first)
+    before = len(mock_media_server.calls_to("search_files"))
+    await call(hass, SERVICE_LIST_TIMELINES)
+    await zone_plays(hass, two_timelines, mock_media_server, *then)
+    await call(hass, SERVICE_LIST_TIMELINES)
+    assert len(mock_media_server.calls_to("search_files")) - before == reads
+
+
+async def test_a_stop_reads_play_state_once(
+    hass: HomeAssistant, two_timelines: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """Polls after the stop don't read the library again and again."""
+    await zone_plays(hass, two_timelines, mock_media_server, KEY_SW1)
+    await zone_plays(hass, two_timelines, mock_media_server, KEY_SW1, PlaybackState.STOPPED)
+    before = len(mock_media_server.calls_to("search_files"))
+    for _ in range(3):
+        await call(hass, SERVICE_LIST_TIMELINES)
+        await zone_plays(hass, two_timelines, mock_media_server, KEY_SW1, PlaybackState.STOPPED)
+    assert len(mock_media_server.calls_to("search_files")) - before == 1
 
 
 async def test_seven_timelines_stay_small(

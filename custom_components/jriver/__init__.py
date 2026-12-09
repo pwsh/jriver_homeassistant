@@ -56,7 +56,7 @@ from .const import (
 )
 from .coordinator import MediaServerUpdateCoordinator
 from .entity import server_device_fields, server_device_id, zone_device_id
-from .mcws import MediaServer, get_mcws_connection
+from .mcws import MediaServer, PlaybackState, get_mcws_connection
 from .models import JRiverConfigEntry, JRiverRuntimeData
 from .movies import MovieLibrary
 from .posters import BackdropCache, JRiverBackdropView, JRiverPosterView, PosterCache
@@ -119,6 +119,36 @@ def _build_media_server(hass: HomeAssistant, entry: JRiverConfigEntry) -> MediaS
         session=async_get_clientsession(hass),
     )
     return MediaServer(connection)
+
+
+_PLAYING_OR_PAUSED = (PlaybackState.PLAYING, PlaybackState.PAUSED)
+
+
+def _watch_play_state(
+    entry: JRiverConfigEntry, coordinator: MediaServerUpdateCoordinator, movies: MovieLibrary
+) -> None:
+    """Read the movies' play state afresh once a movie stops or another file follows it.
+
+    JRiver writes the bookmark and play count then, so the next list shows them
+    at once rather than when the list is next due. Music changes nothing.
+    """
+    # zone id to the file key it is playing or paused on, -1 for neither
+    held: dict[int, int] = {}
+
+    @callback
+    def _check() -> None:
+        left: list[int] = []
+        for zone_id, info in coordinator.data.playback_info_by_zone_id.items():
+            key = info.file_key if info.state in _PLAYING_OR_PAUSED else -1
+            before = held.get(zone_id, -1)
+            if before not in (-1, key):
+                left.append(before)
+            held[zone_id] = key
+        if any(movies.peek(key) is not None for key in left):
+            movies.invalidate()
+
+    _check()
+    entry.async_on_unload(coordinator.async_add_listener(_check))
 
 
 def _build_timelines(
@@ -210,6 +240,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: JRiverConfigEntry) -> bo
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
 
     await coordinator.async_config_entry_first_refresh()
+    _watch_play_state(entry, coordinator, movies)
     await _async_migrate_zone_unique_ids(hass, entry)
     _async_remove_stale_devices(hass, entry)
     # zone devices link to this by id, so it has to exist before the platforms load

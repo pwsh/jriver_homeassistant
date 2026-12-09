@@ -33,6 +33,7 @@ from custom_components.jriver.mcws import (
     ViewMode,
     Zone,
 )
+from custom_components.jriver.mcws.models import jriver_chapter_number
 from homeassistant.const import (
     CONF_API_KEY,
     CONF_HOST,
@@ -184,6 +185,8 @@ class FakeMediaServer:
         self.playlist_creates = 0
         self._next_playlist_id = 800
         self.field_writes: list[tuple[int, str, str]] = []
+        # what a chapter jump moves: "chapter", "position", both or neither
+        self.chapter_jump_moves: set[str] = set()
 
     # -- helpers -----------------------------------------------------
 
@@ -359,6 +362,17 @@ class FakeMediaServer:
         for file in self.search_results:
             if str(file.get("Key")) == str(key):
                 file[field] = value
+        return True
+
+    async def set_chapter(self, number: int, zone: Zone | str | None = None) -> bool:
+        """Jump to a chapter, moving only what chapter_jump_moves names."""
+        self._record("set_chapter", number, zone)
+        info = self.playback[self._zone_id(zone)]
+        chapter = next(c for c in info.chapters if c.number == number)
+        if "chapter" in self.chapter_jump_moves:
+            info.chapter = jriver_chapter_number(number)
+        if "position" in self.chapter_jump_moves:
+            info.position_ms = chapter.start_ms
         return True
 
     def make_url(self, path: str) -> str:
