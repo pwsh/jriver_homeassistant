@@ -68,6 +68,7 @@ from .const import (
     SERVICE_LIST_MOVIES,
     SERVICE_SEARCH,
     SERVICE_SEND_MAGIC_PACKET,
+    SERVICE_SYNC_TIMELINES,
     SERVICE_WAKE,
     WOL_DOMAIN,
 )
@@ -200,6 +201,7 @@ GET_MOVIE_SCHEMA = vol.Schema(
     }
 )
 LIST_GENRES_SCHEMA = vol.Schema({vol.Required(ATTR_ENTITY_ID): cv.entity_id})
+SYNC_TIMELINES_SCHEMA = vol.Schema({vol.Required(ATTR_ENTITY_ID): cv.entity_id})
 
 
 def _loaded_entry(hass: HomeAssistant, entry_id: str | None) -> JRiverConfigEntry | None:
@@ -446,6 +448,17 @@ async def _async_list_genres(call: ServiceCall) -> ServiceResponse:
         return {"genres": await entry.runtime_data.movies.list_genres()}
 
 
+async def _async_sync_timelines(call: ServiceCall) -> ServiceResponse:
+    """Fetch the timelines from Trakt now and write their playlists."""
+    entry, _ = resolve_entity(call.hass, call.data[ATTR_ENTITY_ID])
+    timelines = entry.runtime_data.timelines
+    if not timelines.can_sync:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN, translation_key="no_trakt_client_id"
+        )
+    return {"timelines": await timelines.async_sync()}
+
+
 @callback
 def async_register_services(hass: HomeAssistant) -> None:
     """Register the domain level services, once per HA start."""
@@ -487,4 +500,11 @@ def async_register_services(hass: HomeAssistant) -> None:
         _async_list_genres,
         schema=LIST_GENRES_SCHEMA,
         supports_response=SupportsResponse.ONLY,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_SYNC_TIMELINES,
+        _async_sync_timelines,
+        schema=SYNC_TIMELINES_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
     )

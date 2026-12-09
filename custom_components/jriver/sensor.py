@@ -19,6 +19,7 @@ from .const import (
     KIND_ACTIVE_ZONE,
     KIND_PLAYING_NOW,
     KIND_PLAYLIST,
+    KIND_TIMELINES,
     KIND_UI_MODE,
     KIND_VERSION,
     NEXT_UP_COUNT,
@@ -52,6 +53,8 @@ async def async_setup_entry(
             continue
         entities.append(JRiverPlayingNowSensor(coordinator, entry, zone))
         entities.append(JRiverPlaylistSensor(coordinator, entry, zone))
+    if runtime.timelines.configs:
+        entities.append(JRiverTimelinesSensor(coordinator, entry))
 
     async_add_entities(entities)
 
@@ -215,3 +218,44 @@ class JRiverPlaylistSensor(MediaServerEntity, SensorEntity):
             for entry in playlist[start : start + NEXT_UP_COUNT]
         ]
         return {"next_up": next_up}
+
+
+class JRiverTimelinesSensor(MediaServerEntity, SensorEntity):
+    """Count the timeline movies JRiver hasn't, and name them."""
+
+    _attr_translation_key = KIND_TIMELINES
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_native_unit_of_measurement = "movies"
+
+    def __init__(self, coordinator: MediaServerUpdateCoordinator, entry: JRiverConfigEntry) -> None:
+        """Initialise the sensor."""
+        super().__init__(coordinator, entry, KIND_TIMELINES)
+        self._timelines = entry.runtime_data.timelines
+
+    async def async_added_to_hass(self) -> None:
+        """Update whenever the timelines are synced or matched again."""
+        await super().async_added_to_hass()
+        self.async_on_remove(self._timelines.async_add_listener(self.async_write_ha_state))
+
+    @property
+    def available(self) -> bool:
+        """Return True: the counts come from the store, not from the server."""
+        return True
+
+    @property
+    def native_value(self) -> int:
+        """Return the number of missing movies over all timelines."""
+        return sum(len(self._timelines.missing(c.id)) for c in self._timelines.configs)
+
+    @property
+    def extra_state_attributes(self) -> Mapping[str, Any]:
+        """Return each timeline's matched count, missing movies and last sync."""
+        timelines: dict[str, dict[str, Any]] = {}
+        for config in self._timelines.configs:
+            synced = self._timelines.synced_at(config.id)
+            timelines[config.name] = {
+                "matched": self._timelines.matched(config.id),
+                "missing": self._timelines.missing(config.id),
+                "synced": synced.isoformat() if synced else None,
+            }
+        return {"timelines": timelines}

@@ -16,6 +16,9 @@ CONF_USE_WOL: Final = "use_wol"
 CONF_POLL_INTERVAL: Final = "poll_interval"
 CONF_TURN_OFF_BEHAVIOUR: Final = "turn_off_behaviour"
 CONF_DSP_PRESETS: Final = "dsp_presets"
+CONF_TRAKT_CLIENT_ID: Final = "trakt_client_id"
+# a list of "Name = user/list-name" lines, one per timeline
+CONF_TIMELINES: Final = "timelines"
 
 DEFAULT_PORT: Final = 52199
 DEFAULT_SSL: Final = False
@@ -80,6 +83,20 @@ RESUME_END_FRACTION: Final = 0.95
 TIMELINE_MAX_AGE: Final = 15
 # JRiver counts a play near the end, so a counted movie is watched despite its bookmark
 WATCHED_NEEDS_NO_BOOKMARK: Final = False
+# Trakt lists in story order, offered the first time the timelines step is shown
+SUGGESTED_TIMELINES: Final = [
+    "Marvel = donxy/marvel-cinematic-universe",
+    "Star Wars = xrayblaster/star-wars-chronological-order",
+    "Star Trek = carsongallo/star-trek-the-chronological-order",
+    "X-Men = arias/x-men-movies-in-chronological-order",
+    "DC Extended Universe = oldbenkenobi/dceu-dc-extended-universe-chronological-order",
+    "Harry Potter = strangerer/harry-potter",
+    "Mission: Impossible = Trakt/mission-impossible-collection",
+]
+# the playlist group in JRiver that holds one playlist per timeline
+TIMELINE_PLAYLIST_GROUP: Final = "Timelines"
+# how often, in hours, the timelines are fetched from Trakt again
+TIMELINE_SYNC_HOURS: Final = 24
 MOVIE_DETAIL_FIELDS: Final = [
     *MOVIE_LIST_FIELDS,
     "Description",
@@ -115,6 +132,7 @@ KIND_VERSION: Final = "version"
 KIND_PLAYING_NOW: Final = "playing_now"
 KIND_PLAYLIST: Final = "playlist"
 KIND_AUDIO_DIRECT: Final = "audio_direct"
+KIND_TIMELINES: Final = "timelines"
 
 # services
 SERVICE_WAKE: Final = "wake"
@@ -132,6 +150,7 @@ SERVICE_ACTIVATE_ZONE: Final = "activate_zone"
 SERVICE_SEND_MCC: Final = "send_mcc"
 SERVICE_STOP_AFTER: Final = "stop_after"
 SERVICE_LOAD_DSP_PRESET: Final = "load_dsp_preset"
+SERVICE_SYNC_TIMELINES: Final = "sync_timelines"
 
 # the wake_on_lan core integration stopped exporting its service name in 2026.11
 WOL_DOMAIN: Final = "wake_on_lan"

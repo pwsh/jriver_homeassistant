@@ -48,6 +48,8 @@ from .const import (
     CONF_DSP_PRESETS,
     CONF_EXTRA_FIELDS,
     CONF_POLL_INTERVAL,
+    CONF_TIMELINES,
+    CONF_TRAKT_CLIENT_ID,
     CONF_TURN_OFF_BEHAVIOUR,
     CONF_USE_WOL,
     DEFAULT_BROWSE_PATHS,
@@ -60,6 +62,7 @@ from .const import (
     DOMAIN,
     MAX_POLL_INTERVAL,
     MIN_POLL_INTERVAL,
+    SUGGESTED_TIMELINES,
     TurnOffBehaviour,
 )
 from .mcws import (
@@ -72,6 +75,7 @@ from .mcws import (
     load_media_server,
     parse_browse_paths_from_text,
 )
+from .timelines import parse_timelines
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -724,10 +728,10 @@ class JRiverOptionsFlowHandler(OptionsFlow):
         )
 
     async def async_step_fields(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Choose the extra library fields and save."""
+        """Choose the extra library fields."""
         if user_input is not None:
             self._options[CONF_EXTRA_FIELDS] = user_input.get(CONF_EXTRA_FIELDS, [])
-            return self.async_create_entry(title="", data=self._options)
+            return await self.async_step_timelines()
 
         if not self._library_fields and self._ms is not None:
             try:
@@ -748,4 +752,51 @@ class JRiverOptionsFlowHandler(OptionsFlow):
                 }
             ),
             errors={},
+        )
+
+    async def async_step_timelines(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Set the Trakt client ID and the timelines, then save. Trakt isn't asked."""
+        errors: dict[str, str] = {}
+        placeholders = {"error": ""}
+        client_id = str(self._existing(CONF_TRAKT_CLIENT_ID, "") or "")
+        stored = self._existing(CONF_TIMELINES)
+        lines: list[str] = list(SUGGESTED_TIMELINES if stored is None else stored)
+        if user_input is not None:
+            client_id = str(user_input.get(CONF_TRAKT_CLIENT_ID) or "").strip()
+            # one entry may hold several lines
+            lines = [
+                line.strip()
+                for text in user_input.get(CONF_TIMELINES, [])
+                for line in text.splitlines()
+                if line.strip()
+            ]
+            try:
+                configs = parse_timelines(lines)
+            except ValueError as err:
+                errors["base"] = "invalid_timelines"
+                placeholders["error"] = str(err)
+            else:
+                if configs and not client_id:
+                    errors["base"] = "no_trakt_client_id"
+                else:
+                    self._options[CONF_TRAKT_CLIENT_ID] = client_id
+                    self._options[CONF_TIMELINES] = lines
+                    return self.async_create_entry(title="", data=self._options)
+
+        return self.async_show_form(
+            step_id="timelines",
+            data_schema=vol.Schema(
+                {
+                    vol.Optional(
+                        CONF_TRAKT_CLIENT_ID, description={"suggested_value": client_id}
+                    ): PASSWORD_SELECTOR,
+                    vol.Optional(
+                        CONF_TIMELINES, description={"suggested_value": lines}
+                    ): PATHS_SELECTOR,
+                }
+            ),
+            errors=errors,
+            description_placeholders=placeholders,
         )

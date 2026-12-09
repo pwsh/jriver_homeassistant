@@ -11,6 +11,7 @@ from .coordinator import MediaServerUpdateCoordinator
 from .mcws import MediaServer
 from .movies import MovieLibrary
 from .posters import BackdropCache, PosterCache
+from .timelines import Timelines
 
 
 @dataclass
@@ -23,6 +24,7 @@ class JRiverRuntimeData:
     movies: MovieLibrary
     posters: PosterCache
     backdrops: BackdropCache
+    timelines: Timelines
     zones: list[str] = field(default_factory=list)
     browse_paths: list[str] = field(default_factory=list)
     extra_fields: list[str] = field(default_factory=list)

@@ -128,6 +128,9 @@
       },
       "version": {
         "name": "Versão"
+      },
+      "timelines": {
+        "name": "Filmes em falta nas linhas temporais"
       }
     }
   },
@@ -161,6 +164,9 @@
     },
     "server_unreachable": {
       "message": "Não é possível contactar {server}."
+    },
+    "no_trakt_client_id": {
+      "message": "Defina primeiro um ID de cliente do Trakt nas opções da integração."
     }
   },
   "options": {
@@ -174,7 +180,9 @@
       "no_paths": "Nenhum caminho de visualização fornecido",
       "no_zones": "Deve selecionar pelo menos uma zona.",
       "timeout_connect": "Tempo limite ao estabelecer ligação",
-      "unknown": "Erro inesperado"
+      "unknown": "Erro inesperado",
+      "invalid_timelines": "Esta linha não está certa: {error}",
+      "no_trakt_client_id": "As linhas temporais precisam de um ID de cliente do Trakt."
     },
     "step": {
       "fields": {
@@ -215,6 +223,17 @@
           "per_zone": "Mostrar zonas como dispositivos separados"
         },
         "description": "Escolha se deseja expor as zonas como dispositivos separados e quais incluir."
+      },
+      "timelines": {
+        "description": "As linhas temporais são listas do Trakt pela ordem da história. Cada uma torna-se uma lista de reprodução em Timelines no Media Center, com os filmes que tem, por ordem. As listas são obtidas uma vez por dia.",
+        "data": {
+          "trakt_client_id": "ID de cliente do Trakt",
+          "timelines": "Linhas temporais"
+        },
+        "data_description": {
+          "trakt_client_id": "Necessário para as linhas temporais. Crie uma aplicação em trakt.tv/oauth/applications e copie o seu Client ID.",
+          "timelines": "Uma linha por linha temporal: um nome, depois =, depois uma lista como utilizador/nome-da-lista ou uma ligação do Trakt. Por exemplo: Marvel = donxy/marvel-cinematic-universe"
+        }
       }
     }
   },
@@ -483,6 +502,26 @@
           "description": "Um leitor multimédia JRiver pertencente ao servidor."
         }
       }
+    },
+    "sync_timelines": {
+      "name": "Sincronizar linhas temporais",
+      "description": "Obtém agora as linhas temporais do Trakt e atualiza as suas listas de reprodução. Devolve o que cada uma encontrou e o que falta.",
+      "fields": {
+        "entity_id": {
+          "name": "Entidade",
+          "description": "Um leitor multimédia JRiver pertencente ao servidor."
+        }
+      }
+    }
+  },
+  "issues": {
+    "trakt_auth": {
+      "title": "O Trakt recusou o ID de cliente",
+      "description": "O Trakt não aceitou o ID de cliente, por isso as linhas temporais não podem ser atualizadas. Verifique o ID nas opções da integração JRiver. As últimas linhas temporais são mantidas."
+    },
+    "trakt_unreachable": {
+      "title": "Algumas linhas temporais não foram atualizadas",
+      "description": "Não foi possível obter estas linhas temporais do Trakt: {names}. A lista pode ser privada ou já não existir, ou o Trakt pode estar em baixo. As últimas linhas temporais são mantidas e a próxima sincronização tenta de novo."
     }
   }
 }

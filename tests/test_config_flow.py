@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
 from custom_components.jriver.const import (
     CONF_BROWSE_PATHS,
@@ -14,9 +15,12 @@ from custom_components.jriver.const import (
     CONF_DSP_PRESETS,
     CONF_EXTRA_FIELDS,
     CONF_POLL_INTERVAL,
+    CONF_TIMELINES,
+    CONF_TRAKT_CLIENT_ID,
     CONF_TURN_OFF_BEHAVIOUR,
     CONF_USE_WOL,
     DOMAIN,
+    SUGGESTED_TIMELINES,
 )
 from custom_components.jriver.mcws import (
     CannotConnectError,
@@ -346,39 +350,68 @@ async def test_reconfigure_wrong_server(
     assert result["reason"] == "wrong_server"
 
 
-async def test_options_flow(
-    hass: HomeAssistant, init_integration: MockConfigEntry, fake_server, mock_media_server
-) -> None:
-    """The options flow walks poll, zones, macs and fields."""
-    with patch(TARGET, _loader(mock_media_server)):
-        result = await hass.config_entries.options.async_init(init_integration.entry_id)
-        assert result["step_id"] == "init"
+async def _to_timelines(hass: HomeAssistant, entry: MockConfigEntry) -> dict:
+    """Walk the options flow to its last step, timelines."""
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["step_id"] == "init"
 
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            CONF_POLL_INTERVAL: 5,
+            CONF_TURN_OFF_BEHAVIOUR: "close_program",
+            CONF_DSP_PRESETS: ["Night"],
+        },
+    )
+    assert result["step_id"] == "zones"
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {CONF_DEVICE_PER_ZONE: True, CONF_DEVICE_ZONES: ["Player"]},
+    )
+    assert result["step_id"] == "macs"
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_USE_WOL: False, CONF_MAC: []}
+    )
+    assert result["step_id"] == "fields"
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_EXTRA_FIELDS: ["Genre"]}
+    )
+    assert result["step_id"] == "timelines"
+    assert result["errors"] == {}
+    return result
+
+
+def _suggested(result: dict, key: str):
+    """Return what the form puts in a field at first."""
+    for field in result["data_schema"].schema:
+        if field == key:
+            return (field.description or {}).get("suggested_value")
+    raise KeyError(key)
+
+
+async def test_options_flow(
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    mock_media_server,
+    aioclient_mock: AiohttpClientMocker,
+) -> None:
+    """The options flow walks poll, zones, macs, fields and timelines."""
+    aioclient_mock.get(
+        "https://api.trakt.tv/users/donxy/lists/marvel-cinematic-universe/items", json=[]
+    )
+    with patch(TARGET, _loader(mock_media_server)):
+        result = await _to_timelines(hass, init_integration)
         result = await hass.config_entries.options.async_configure(
             result["flow_id"],
             {
-                CONF_POLL_INTERVAL: 5,
-                CONF_TURN_OFF_BEHAVIOUR: "close_program",
-                CONF_DSP_PRESETS: ["Night"],
+                CONF_TRAKT_CLIENT_ID: " ID ",
+                CONF_TIMELINES: ["Marvel = donxy/marvel-cinematic-universe", ""],
             },
         )
-        assert result["step_id"] == "zones"
-
-        result = await hass.config_entries.options.async_configure(
-            result["flow_id"],
-            {CONF_DEVICE_PER_ZONE: True, CONF_DEVICE_ZONES: ["Player"]},
-        )
-        assert result["step_id"] == "macs"
-
-        result = await hass.config_entries.options.async_configure(
-            result["flow_id"], {CONF_USE_WOL: False, CONF_MAC: []}
-        )
-        assert result["step_id"] == "fields"
-
-        result = await hass.config_entries.options.async_configure(
-            result["flow_id"], {CONF_EXTRA_FIELDS: ["Genre"]}
-        )
-        await hass.async_block_till_done()
+        await hass.async_block_till_done(wait_background_tasks=True)
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert init_integration.options[CONF_POLL_INTERVAL] == 5
@@ -386,6 +419,77 @@ async def test_options_flow(
     assert init_integration.options[CONF_DSP_PRESETS] == ["Night"]
     assert init_integration.options[CONF_DEVICE_ZONES] == ["Player"]
     assert init_integration.options[CONF_EXTRA_FIELDS] == ["Genre"]
+    assert init_integration.options[CONF_TRAKT_CLIENT_ID] == "ID"
+    assert init_integration.options[CONF_TIMELINES] == [
+        "Marvel = donxy/marvel-cinematic-universe"
+    ]
+
+
+async def test_options_timelines_rejects_a_bad_line(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server
+) -> None:
+    """A line that isn't a name = a list is refused, and Trakt isn't asked."""
+    with patch(TARGET, _loader(mock_media_server)):
+        result = await _to_timelines(hass, init_integration)
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"],
+            {CONF_TRAKT_CLIENT_ID: "ID", CONF_TIMELINES: ["Marvel donxy/marvel"]},
+        )
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "timelines"
+    assert result["errors"] == {"base": "invalid_timelines"}
+    assert "Marvel donxy/marvel" in result["description_placeholders"]["error"]
+
+
+async def test_options_timelines_needs_a_client_id(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server
+) -> None:
+    """Timelines without a client ID are refused."""
+    with patch(TARGET, _loader(mock_media_server)):
+        result = await _to_timelines(hass, init_integration)
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"], {CONF_TIMELINES: ["Marvel = donxy/marvel"]}
+        )
+    assert result["step_id"] == "timelines"
+    assert result["errors"] == {"base": "no_trakt_client_id"}
+
+
+async def test_options_timelines_may_be_empty(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server
+) -> None:
+    """No timelines need no client ID."""
+    with patch(TARGET, _loader(mock_media_server)):
+        result = await _to_timelines(hass, init_integration)
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"], {CONF_TIMELINES: []}
+        )
+        await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert init_integration.options[CONF_TIMELINES] == []
+
+
+async def test_options_suggests_lists_first_time(
+    hass: HomeAssistant, init_integration: MockConfigEntry, mock_media_server
+) -> None:
+    """With no timelines stored, the form starts with the suggested lists."""
+    with patch(TARGET, _loader(mock_media_server)):
+        result = await _to_timelines(hass, init_integration)
+    assert _suggested(result, CONF_TIMELINES) == SUGGESTED_TIMELINES
+
+
+async def test_options_show_the_stored_timelines(
+    hass: HomeAssistant, mock_media_server
+) -> None:
+    """Stored lines and client ID come back, even no lines at all."""
+    for stored in (["Marvel = donxy/marvel"], []):
+        entry = build_entry(
+            options={CONF_TRAKT_CLIENT_ID: "ID", CONF_TIMELINES: stored}
+        )
+        entry.add_to_hass(hass)
+        with patch(TARGET, _loader(mock_media_server)):
+            result = await _to_timelines(hass, entry)
+        assert _suggested(result, CONF_TIMELINES) == stored
+        assert _suggested(result, CONF_TRAKT_CLIENT_ID) == "ID"
 
 
 async def test_options_flow_connection_failure(

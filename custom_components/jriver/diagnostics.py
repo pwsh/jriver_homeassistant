@@ -8,9 +8,10 @@ from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.const import CONF_API_KEY, CONF_MAC, CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant
 
+from .const import CONF_TRAKT_CLIENT_ID
 from .models import JRiverConfigEntry
 
-TO_REDACT = {CONF_PASSWORD, CONF_USERNAME, CONF_API_KEY, CONF_MAC}
+TO_REDACT = {CONF_PASSWORD, CONF_USERNAME, CONF_API_KEY, CONF_MAC, CONF_TRAKT_CLIENT_ID}
 
 
 async def async_get_config_entry_diagnostics(
@@ -70,4 +71,5 @@ async def async_get_config_entry_diagnostics(
             "shuffle": {k: str(v) for k, v in data.shuffle_by_zone_id.items()},
             "browse_paths": [str(path.name) for path in data.browse_paths],
         },
+        "timelines": runtime.timelines.as_diagnostics(),
     }

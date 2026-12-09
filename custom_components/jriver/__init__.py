@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 import logging
 from typing import Any
 
@@ -26,7 +27,9 @@ from homeassistant.helpers import (
     entity_registry as er,
 )
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_BROWSE_PATHS,
@@ -35,6 +38,8 @@ from .const import (
     CONF_DSP_PRESETS,
     CONF_EXTRA_FIELDS,
     CONF_POLL_INTERVAL,
+    CONF_TIMELINES,
+    CONF_TRAKT_CLIENT_ID,
     CONF_TURN_OFF_BEHAVIOUR,
     CONF_USE_WOL,
     DEFAULT_POLL_INTERVAL,
@@ -46,6 +51,7 @@ from .const import (
     KIND_PLAYING_NOW,
     KIND_PLAYLIST,
     KIND_UI_MODE,
+    TIMELINE_SYNC_HOURS,
     TurnOffBehaviour,
 )
 from .coordinator import MediaServerUpdateCoordinator
@@ -55,6 +61,8 @@ from .models import JRiverConfigEntry, JRiverRuntimeData
 from .movies import MovieLibrary
 from .posters import BackdropCache, JRiverBackdropView, JRiverPosterView, PosterCache
 from .services import async_register_services
+from .timelines import Timelines, async_remove_timelines, configs_from_options
+from .trakt import TraktClient
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -108,6 +116,36 @@ def _build_media_server(hass: HomeAssistant, entry: JRiverConfigEntry) -> MediaS
     return MediaServer(connection)
 
 
+def _build_timelines(
+    hass: HomeAssistant, entry: JRiverConfigEntry, server: MediaServer, movies: MovieLibrary
+) -> Timelines:
+    """Create the timelines from the options; a bad line is skipped with a warning."""
+    client_id = str(get_option(entry, CONF_TRAKT_CLIENT_ID) or "").strip()
+    client = TraktClient(async_get_clientsession(hass), client_id) if client_id else None
+    configs = configs_from_options(list(get_option(entry, CONF_TIMELINES) or []))
+    return Timelines(hass, entry.entry_id, server, movies, configs, client)
+
+
+async def _async_start_timelines(hass: HomeAssistant, entry: JRiverConfigEntry) -> None:
+    """Sync the timelines if a sync is due, else match what's stored; never raise."""
+    timelines = entry.runtime_data.timelines
+    try:
+        if timelines.can_sync and timelines.sync_due(dt_util.utcnow()):
+            await timelines.async_sync()
+        else:
+            await timelines.async_update_matches()
+    except Exception:
+        _LOGGER.exception("Timeline sync failed")
+
+
+async def _async_sync_timelines(timelines: Timelines) -> None:
+    """Sync the timelines in the background; never raise."""
+    try:
+        await timelines.async_sync()
+    except Exception:
+        _LOGGER.exception("Timeline sync failed")
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: JRiverConfigEntry) -> bool:
     """Set up JRiver Media Center from a config entry."""
     server = _build_media_server(hass, entry)
@@ -127,6 +165,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: JRiverConfigEntry) -> bo
     except ValueError:
         turn_off_behaviour = DEFAULT_TURN_OFF_BEHAVIOUR
 
+    movies = MovieLibrary(server)
+    timelines = _build_timelines(hass, entry, server, movies)
+    try:
+        await timelines.async_load()
+    except Exception:
+        _LOGGER.exception("Can't read the stored timelines")
+
     coordinator = MediaServerUpdateCoordinator(
         hass,
         entry,
@@ -140,9 +185,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: JRiverConfigEntry) -> bo
         server=server,
         coordinator=coordinator,
         server_name=entry.data.get(CONF_NAME) or entry.data.get(CONF_HOST, "JRiver"),
-        movies=MovieLibrary(server),
+        movies=movies,
         posters=PosterCache(hass, server),
         backdrops=BackdropCache(hass, server),
+        timelines=timelines,
         zones=zones,
         browse_paths=browse_paths,
         extra_fields=extra_fields,
@@ -169,6 +215,22 @@ async def async_setup_entry(hass: HomeAssistant, entry: JRiverConfigEntry) -> bo
     )
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    if timelines.configs:
+        entry.async_create_background_task(
+            hass, _async_start_timelines(hass, entry), "jriver timelines start"
+        )
+    if timelines.configs and timelines.can_sync:
+
+        @callback
+        def _daily_sync(_now: datetime) -> None:
+            entry.async_create_background_task(
+                hass, _async_sync_timelines(timelines), "jriver timelines sync"
+            )
+
+        entry.async_on_unload(
+            async_track_time_interval(hass, _daily_sync, timedelta(hours=TIMELINE_SYNC_HOURS))
+        )
     return True
 
 
@@ -215,6 +277,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: JRiverConfigEntry) -> b
     if unload_ok:
         await entry.runtime_data.server.close()
     return unload_ok
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: JRiverConfigEntry) -> None:
+    """Drop the entry's repair issues and stored timelines."""
+    await async_remove_timelines(hass, entry.entry_id)
 
 
 async def _async_update_listener(hass: HomeAssistant, entry: JRiverConfigEntry) -> None:

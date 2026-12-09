@@ -336,3 +336,14 @@ list_genres:
           filter:
             - integration: jriver
               domain: media_player
+
+sync_timelines:
+  fields:
+    entity_id:
+      required: true
+      example: "media_player.mcserver"
+      selector:
+        entity:
+          filter:
+            - integration: jriver
+              domain: media_player

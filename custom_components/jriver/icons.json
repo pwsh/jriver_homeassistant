@@ -24,6 +24,9 @@
       },
       "version": {
         "default": "mdi:information-outline"
+      },
+      "timelines": {
+        "default": "mdi:timeline-clock-outline"
       }
     }
   },
@@ -69,6 +72,9 @@
     },
     "stop_after": {
       "service": "mdi:timer-stop-outline"
+    },
+    "sync_timelines": {
+      "service": "mdi:timeline-clock"
     },
     "wake": {
       "service": "mdi:power-on"

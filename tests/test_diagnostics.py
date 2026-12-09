@@ -8,7 +8,10 @@ from pytest_homeassistant_custom_component.components.diagnostics import (
 )
 from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
+from custom_components.jriver.const import CONF_TIMELINES, CONF_TRAKT_CLIENT_ID
 from homeassistant.core import HomeAssistant
+
+from .conftest import build_entry, setup_integration
 
 
 async def test_diagnostics(
@@ -33,3 +36,15 @@ async def test_diagnostics(
     assert diagnostics["state"]["view_mode"] == "STANDARD"
     assert diagnostics["state"]["playlist_lengths"]["10"] == 3
     assert diagnostics["state"]["playback"]["10"]["zone_name"] == "Player"
+
+
+async def test_diagnostics_redact_the_trakt_client_id(
+    hass: HomeAssistant, hass_client: ClientSessionGenerator, mock_media_server
+) -> None:
+    """The Trakt client ID is a secret too; the timelines are listed."""
+    entry = await setup_integration(
+        hass, build_entry(options={CONF_TRAKT_CLIENT_ID: "ID", CONF_TIMELINES: []})
+    )
+    diagnostics = await get_diagnostics_for_config_entry(hass, hass_client, entry)
+    assert diagnostics["entry"]["options"][CONF_TRAKT_CLIENT_ID] == "**REDACTED**"
+    assert diagnostics["timelines"] == {}

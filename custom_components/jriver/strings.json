@@ -137,6 +137,17 @@
         "data": {
           "extra_fields": "Field name"
         }
+      },
+      "timelines": {
+        "description": "Timelines are Trakt lists in story order. Each one becomes a playlist under Timelines in Media Center, holding the movies you have, in order. Lists are fetched once a day.",
+        "data": {
+          "trakt_client_id": "Trakt client ID",
+          "timelines": "Timelines"
+        },
+        "data_description": {
+          "trakt_client_id": "Needed for timelines. Make an app at trakt.tv/oauth/applications and copy its Client ID.",
+          "timelines": "One line per timeline: a name, then =, then a list as user/list-name or a Trakt link. For example: Marvel = donxy/marvel-cinematic-universe"
+        }
       }
     },
     "error": {
@@ -149,7 +160,9 @@
       "invalid_paths": "Path format is incorrect.",
       "no_zones": "Must select at least one zone.",
       "no_mac_addresses": "Must provide at least one MAC address or disable wake on LAN support.",
-      "invalid_mac": "Invalid MAC address, must be 6 pairs of hex digits separated by :"
+      "invalid_mac": "Invalid MAC address, must be 6 pairs of hex digits separated by :",
+      "invalid_timelines": "This line isn't right: {error}",
+      "no_trakt_client_id": "Timelines need a Trakt client ID."
     }
   },
   "entity": {
@@ -183,6 +196,9 @@
       },
       "version": {
         "name": "Version"
+      },
+      "timelines": {
+        "name": "Timeline movies missing"
       }
     }
   },
@@ -231,6 +247,9 @@
     },
     "server_unreachable": {
       "message": "{server} can't be reached."
+    },
+    "no_trakt_client_id": {
+      "message": "Set a Trakt client ID in the integration's options first."
     }
   },
   "services": {
@@ -483,6 +502,26 @@
           "description": "A JRiver media player belonging to the server."
         }
       }
+    },
+    "sync_timelines": {
+      "name": "Sync timelines",
+      "description": "Fetches the timelines from Trakt now and updates their playlists. Returns what each one matched and what's missing.",
+      "fields": {
+        "entity_id": {
+          "name": "Entity",
+          "description": "A JRiver media player belonging to the server."
+        }
+      }
+    }
+  },
+  "issues": {
+    "trakt_auth": {
+      "title": "Trakt refused the client ID",
+      "description": "Trakt didn't accept the Trakt client ID, so the timelines can't be updated. Check the ID in the JRiver integration's options. The last timelines are kept."
+    },
+    "trakt_unreachable": {
+      "title": "Some timelines couldn't be updated",
+      "description": "These timelines couldn't be fetched from Trakt: {names}. The list may be private or gone, or Trakt may be down. The last timelines are kept, and the next sync tries again."
     }
   }
 }

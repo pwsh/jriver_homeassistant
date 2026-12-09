@@ -113,6 +113,9 @@
       "playlist": {
         "name": "Playing now list"
       },
+      "timelines": {
+        "name": "Timeline movies missing"
+      },
       "ui_mode": {
         "name": "UI mode",
         "state": {
@@ -144,6 +147,9 @@
     "no_mac_addresses": {
       "message": "No MAC addresses are configured, add them in the integration options."
     },
+    "no_trakt_client_id": {
+      "message": "Set a Trakt client ID in the integration's options first."
+    },
     "no_wake_target": {
       "message": "No JRiver Media Center entity or device was supplied."
     },
@@ -163,6 +169,16 @@
       "message": "The Wake on LAN integration is not set up."
     }
   },
+  "issues": {
+    "trakt_auth": {
+      "description": "Trakt didn't accept the Trakt client ID, so the timelines can't be updated. Check the ID in the JRiver integration's options. The last timelines are kept.",
+      "title": "Trakt refused the client ID"
+    },
+    "trakt_unreachable": {
+      "description": "These timelines couldn't be fetched from Trakt: {names}. The list may be private or gone, or Trakt may be down. The last timelines are kept, and the next sync tries again.",
+      "title": "Some timelines couldn't be updated"
+    }
+  },
   "options": {
     "error": {
       "cannot_connect": "Failed to connect",
@@ -170,8 +186,10 @@
       "invalid_auth": "Invalid authentication",
       "invalid_mac": "Invalid MAC address, must be 6 pairs of hex digits separated by :",
       "invalid_paths": "Path format is incorrect.",
+      "invalid_timelines": "This line isn't right: {error}",
       "no_mac_addresses": "Must provide at least one MAC address or disable wake on LAN support.",
       "no_paths": "No view paths provided",
+      "no_trakt_client_id": "Timelines need a Trakt client ID.",
       "no_zones": "Must select at least one zone.",
       "timeout_connect": "Timeout establishing connection",
       "unknown": "Unexpected error"
@@ -208,6 +226,17 @@
           "browse_paths": "View paths"
         },
         "description": "Select the remote views that you want to browse in Home Assistant. These can be found in the \"Customize views for JRemote, Gizmo and Panel\" configuration in Options > Media Network > Advanced. Upgrade to MC32 to remove the need to provide this information manually."
+      },
+      "timelines": {
+        "data": {
+          "timelines": "Timelines",
+          "trakt_client_id": "Trakt client ID"
+        },
+        "data_description": {
+          "timelines": "One line per timeline: a name, then =, then a list as user/list-name or a Trakt link. For example: Marvel = donxy/marvel-cinematic-universe",
+          "trakt_client_id": "Needed for timelines. Make an app at trakt.tv/oauth/applications and copy its Client ID."
+        },
+        "description": "Timelines are Trakt lists in story order. Each one becomes a playlist under Timelines in Media Center, holding the movies you have, in order. Lists are fetched once a day."
       },
       "zones": {
         "data": {
@@ -469,6 +498,16 @@
         }
       },
       "name": "Stop after"
+    },
+    "sync_timelines": {
+      "description": "Fetches the timelines from Trakt now and updates their playlists. Returns what each one matched and what's missing.",
+      "fields": {
+        "entity_id": {
+          "description": "A JRiver media player belonging to the server.",
+          "name": "Entity"
+        }
+      },
+      "name": "Sync timelines"
     },
     "wake": {
       "description": "Sends a wake on LAN magic packet to the configured MAC addresses.",
