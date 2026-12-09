@@ -292,9 +292,8 @@ def parse_chapter_list(text: str | None) -> list[Chapter]:
         if match is None:
             return []
         hours, minutes, seconds, millis = match.groups()
-        start_ms = (
-            (int(hours) * 3600 + int(minutes) * 60 + int(seconds)) * 1000
-            + int((millis or "").ljust(3, "0"))
+        start_ms = (int(hours) * 3600 + int(minutes) * 60 + int(seconds)) * 1000 + int(
+            (millis or "").ljust(3, "0")
         )
         chapters.append(Chapter(number, name.strip(), start_ms))
     return chapters

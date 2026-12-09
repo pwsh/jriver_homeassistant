@@ -518,9 +518,7 @@ async def test_go_to_chapter_seeks_when_jriver_ignores_it(
     """JRiver leaves the chapter and position as they were: seek to the chapter's start."""
     await _call(hass, DOMAIN, SERVICE_GO_TO_CHAPTER, entity_id=ENTITY, number=20)
     assert len(mock_media_server.calls_to("set_chapter")) == 1
-    assert [args[0] for args, _ in mock_media_server.calls_to("media_seek")] == [
-        BEGIN_THE_RACE_MS
-    ]
+    assert [args[0] for args, _ in mock_media_server.calls_to("media_seek")] == [BEGIN_THE_RACE_MS]
 
 
 async def test_go_to_chapter_seeks_when_jriver_lands_elsewhere(
@@ -529,9 +527,7 @@ async def test_go_to_chapter_seeks_when_jriver_lands_elsewhere(
     """More than 3 seconds after the chapter's start isn't at it."""
     mock_media_server.playback[10].position_ms = BEGIN_THE_RACE_MS + 3001
     await _call(hass, DOMAIN, SERVICE_GO_TO_CHAPTER, entity_id=ENTITY, number=20)
-    assert [args[0] for args, _ in mock_media_server.calls_to("media_seek")] == [
-        BEGIN_THE_RACE_MS
-    ]
+    assert [args[0] for args, _ in mock_media_server.calls_to("media_seek")] == [BEGIN_THE_RACE_MS]
 
 
 async def test_go_to_a_chapter_the_file_hasnt_is_refused(
