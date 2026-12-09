@@ -153,6 +153,9 @@
     "no_wake_target": {
       "message": "No JRiver Media Center entity or device was supplied."
     },
+    "not_a_movie": {
+      "message": "JRiver has no movie with the key {key}."
+    },
     "server_unreachable": {
       "message": "{server} can't be reached."
     },

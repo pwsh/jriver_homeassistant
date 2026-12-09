@@ -175,9 +175,9 @@ class Timelines:
         self._missing: dict[str, list[str]] = {}
         self._listeners: list[Callable[[], None]] = []
         self._lock = asyncio.Lock()
-        # the last mark that wrote: the movie's key, and each copy's (key, plays, raw
-        # Last Played) from before it; kept in memory only
-        self._undo: tuple[int, list[tuple[int, int, str]]] | None = None
+        # the last mark that wrote: each copy's (key, plays, raw Last Played) from before
+        # it; kept in memory only
+        self._undo: list[tuple[int, int, str]] | None = None
         self._mark_lock = asyncio.Lock()
 
     @property
@@ -291,11 +291,12 @@ class Timelines:
 
         Marking plays the best copy once, now, unless a copy is played already, and
         remembers each copy's play state. Unmarking that same movie next writes it back
-        exactly; otherwise every copy's plays go to 0. Only the last mark that wrote can
+        exactly, even by a copy added since; otherwise every copy's plays go to 0. Only the last mark that wrote can
         be put back. Raises KeyError if the key isn't a listed movie.
         """
         async with self._mark_lock:
-            await self._movies.refresh(TIMELINE_MAX_AGE)
+            # read the play state now: a play that just ended must not be marked over
+            await self._movies.refresh(0)
             movie = await self._movies.find(key)
             if movie is None:
                 raise KeyError(key)
@@ -309,16 +310,15 @@ class Timelines:
                 await self._write(
                     [(best.key, FIELD_PLAYS, "1"), (best.key, FIELD_LAST_PLAYED, now)]
                 )
-                self._undo = (
-                    movie.key,
-                    [(c.key, c.plays, c.last_played_raw) for c in movie.copies],
-                )
+                self._undo = [(c.key, c.plays, c.last_played_raw) for c in movie.copies]
                 return True
-            if self._undo is not None and self._undo[0] == movie.key:
+            if self._undo is not None and {c.key for c in movie.copies} & {
+                copy_key for copy_key, _, _ in self._undo
+            }:
                 await self._write(
                     [
                         write
-                        for copy_key, plays, last_played_raw in self._undo[1]
+                        for copy_key, plays, last_played_raw in self._undo
                         for write in (
                             (copy_key, FIELD_PLAYS, str(plays)),
                             (copy_key, FIELD_LAST_PLAYED, last_played_raw),

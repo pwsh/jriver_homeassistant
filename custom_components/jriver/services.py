@@ -581,20 +581,20 @@ async def _async_mark_watched(call: ServiceCall) -> ServiceResponse:
     """
     entry = _reachable_entry(call)
     key = call.data[ATTR_KEY]
-    unknown = ServiceValidationError(
+    not_a_movie = ServiceValidationError(
         translation_domain=DOMAIN,
-        translation_key="unknown_key",
+        translation_key="not_a_movie",
         translation_placeholders={"key": key},
     )
     try:
         file_key = int(key)
     except ValueError:
-        raise unknown from None
+        raise not_a_movie from None
     with _client_errors(SERVICE_MARK_WATCHED):
         try:
             watched = await entry.runtime_data.timelines.mark(file_key, call.data[ATTR_WATCHED])
         except KeyError:
-            raise unknown from None
+            raise not_a_movie from None
     return {"key": key, "watched": watched}
 
 

@@ -242,6 +242,9 @@
     "wol_unavailable": {
       "message": "The Wake on LAN integration is not set up."
     },
+    "not_a_movie": {
+      "message": "JRiver has no movie with the key {key}."
+    },
     "unknown_key": {
       "message": "JRiver has no file with the key {key}."
     },

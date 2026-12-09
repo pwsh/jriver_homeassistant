@@ -1218,7 +1218,7 @@ async def test_mark_unknown_key(
     """A key that isn't a listed movie is the caller's mistake."""
     with pytest.raises(ServiceValidationError) as err:
         await call(hass, SERVICE_MARK_WATCHED, key=key, watched=True)
-    assert err.value.translation_key == "unknown_key"
+    assert err.value.translation_key == "not_a_movie"
     assert err.value.translation_placeholders == {"key": key}
     assert mock_media_server.field_writes == []
 
@@ -1317,4 +1317,59 @@ async def test_mark_with_no_timelines(
     assert mock_media_server.field_writes == [
         (KEY_HD, "Number Plays", "1"),
         (KEY_HD, "Last Played", RAW_NOW),
+    ]
+
+
+async def test_mark_a_file_that_isnt_a_movie(
+    hass: HomeAssistant, mark_entry: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """A song's key is a file, but not a movie: the error says so."""
+    mock_media_server.search_results.append(
+        {"Key": 801, "Name": "A song", "Media Type": "Audio", "Number Plays": None}
+    )
+    mark_entry.runtime_data.movies.invalidate()
+    with pytest.raises(ServiceValidationError) as err:
+        await call(hass, SERVICE_MARK_WATCHED, key="801", watched=True)
+    assert err.value.translation_key == "not_a_movie"
+    assert err.value.translation_placeholders == {"key": "801"}
+    assert mock_media_server.field_writes == []
+
+
+async def test_mark_reads_the_play_state_fresh(
+    hass: HomeAssistant, mark_entry: MockConfigEntry, mock_media_server: FakeMediaServer
+) -> None:
+    """A play JRiver finished since the last read is seen: no write, and no undo kept."""
+    assert (await call(hass, SERVICE_LIST_TIMELINES))["timelines"][0]["watched"] == 1
+    # played just now, while the list read a moment ago is still cached
+    file = next(f for f in mock_media_server.search_results if f["Key"] == KEY_UHD)
+    file.update(played(at=local(2026, 12, 8, 13, 0)))
+    response = await call(hass, SERVICE_MARK_WATCHED, key=str(KEY_HD), watched=True)
+    assert response == {"key": str(KEY_HD), "watched": True}
+    assert mock_media_server.field_writes == []
+    # with no undo kept, unmarking zeroes the plays and leaves the last play alone
+    await call(hass, SERVICE_MARK_WATCHED, key=str(KEY_HD), watched=False)
+    assert mock_media_server.field_writes == [
+        (KEY_UHD, "Number Plays", "0"),
+        (KEY_HD, "Number Plays", "0"),
+    ]
+
+
+@pytest.mark.parametrize("key", [KEY_UHD, 700])
+async def test_undo_survives_a_new_best_copy(
+    hass: HomeAssistant, mark_entry: MockConfigEntry, mock_media_server: FakeMediaServer, key: int
+) -> None:
+    """A better copy added between mark and unmark: the marked copies are still put back.
+
+    The movie may be unmarked by a copy it had when marked, or by the new one.
+    """
+    await call(hass, SERVICE_MARK_WATCHED, key=str(KEY_HD), watched=True)
+    mock_media_server.search_results.append(third_copy(700, "7680x4320"))
+    mark_entry.runtime_data.movies.invalidate()
+    mock_media_server.field_writes.clear()
+    await call(hass, SERVICE_MARK_WATCHED, key=str(key), watched=False)
+    assert mock_media_server.field_writes == [
+        (KEY_UHD, "Number Plays", "0"),
+        (KEY_UHD, "Last Played", ""),
+        (KEY_HD, "Number Plays", "0"),
+        (KEY_HD, "Last Played", ""),
     ]

@@ -159,6 +159,9 @@
     "wol_unavailable": {
       "message": "The Wake on LAN integration is not set up."
     },
+    "not_a_movie": {
+      "message": "O JRiver não tem nenhum filme com a chave {key}."
+    },
     "unknown_key": {
       "message": "O JRiver não tem nenhum ficheiro com a chave {key}."
     },
