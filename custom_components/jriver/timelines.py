@@ -460,9 +460,7 @@ class Timelines:
         else:
             ir.async_delete_issue(self._hass, DOMAIN, auth)
 
-        names = [
-            r["name"] for r in results if r["error"] in (ERROR_UNREACHABLE, ERROR_NOT_FOUND)
-        ]
+        names = [r["name"] for r in results if r["error"] in (ERROR_UNREACHABLE, ERROR_NOT_FOUND)]
         if names:
             ir.async_create_issue(
                 self._hass,

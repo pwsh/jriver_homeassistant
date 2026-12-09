@@ -74,9 +74,7 @@ def jriver_movie(key: int, title: str, tmdb: int | None) -> dict:
 def swapped(items: list[dict] = ITEMS) -> list[dict]:
     """Return the list with FIRST's and THIRD's ranks swapped."""
     items = copy.deepcopy(items)
-    by_tmdb = {
-        i["movie"]["ids"]["tmdb"]: i for i in items if i["type"] == "movie"
-    }
+    by_tmdb = {i["movie"]["ids"]["tmdb"]: i for i in items if i["type"] == "movie"}
     by_tmdb[FIRST]["rank"], by_tmdb[THIRD]["rank"] = (
         by_tmdb[THIRD]["rank"],
         by_tmdb[FIRST]["rank"],
@@ -111,9 +109,7 @@ async def setup_timelines(
     """
     for url, items in {URL: ITEMS, **(items_by_url or {})}.items():
         aioclient_mock.get(url, json=items)
-    entry = build_entry(
-        options={CONF_TRAKT_CLIENT_ID: "ID", CONF_TIMELINES: lines, **options}
-    )
+    entry = build_entry(options={CONF_TRAKT_CLIENT_ID: "ID", CONF_TIMELINES: lines, **options})
     await setup_integration(hass, entry)
     await hass.async_block_till_done(wait_background_tasks=True)
     return entry
@@ -145,9 +141,7 @@ async def timelines_entry(
 
 def test_parse_timelines() -> None:
     """A line is a name, then =, then the list; blank lines don't count."""
-    assert parse_timelines(
-        ["Marvel = donxy/marvel-cinematic-universe", "", " Star Wars=a/b "]
-    ) == [
+    assert parse_timelines(["Marvel = donxy/marvel-cinematic-universe", "", " Star Wars=a/b "]) == [
         TimelineConfig("marvel", "Marvel", "donxy", "marvel-cinematic-universe"),
         TimelineConfig("star_wars", "Star Wars", "a", "b"),
     ]
@@ -207,9 +201,7 @@ async def test_only_the_timelines_group_is_written(
     assert not mock_media_server.called("list_playlists")
 
 
-async def test_unknown_timeline(
-    hass: HomeAssistant, timelines_entry: MockConfigEntry
-) -> None:
+async def test_unknown_timeline(hass: HomeAssistant, timelines_entry: MockConfigEntry) -> None:
     """An id that isn't configured raises KeyError."""
     with pytest.raises(KeyError):
         await timelines_entry.runtime_data.timelines.movies_of("nope")

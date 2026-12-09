@@ -8,9 +8,6 @@ from pathlib import Path
 import aiohttp
 import pytest
 
-from homeassistant.core import HomeAssistant
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
-
 from custom_components.jriver.trakt import (
     TraktAuthError,
     TraktClient,
@@ -18,6 +15,8 @@ from custom_components.jriver.trakt import (
     TraktNotFoundError,
     parse_list_ref,
 )
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 FIXTURES = Path(__file__).parent / "fixtures/trakt"
 ITEMS = json.loads((FIXTURES / "list_items.json").read_text())
@@ -48,18 +47,14 @@ def test_list_ref_of_an_official_list() -> None:
     )
 
 
-@pytest.mark.parametrize(
-    "text", ["", "marvel", "https://example.com/users/a/lists/b", "a/b/c"]
-)
+@pytest.mark.parametrize("text", ["", "marvel", "https://example.com/users/a/lists/b", "a/b/c"])
 def test_bad_list_ref(text: str) -> None:
     """Anything else is refused."""
     with pytest.raises(ValueError):
         parse_list_ref(text)
 
 
-async def test_movies_in_rank_order_without_episodes(
-    hass: HomeAssistant, aioclient_mock
-) -> None:
+async def test_movies_in_rank_order_without_episodes(hass: HomeAssistant, aioclient_mock) -> None:
     """Only movies come back, in rank order, with a null tmdb kept."""
     aioclient_mock.get(URL, json=list(reversed(ITEMS)))
     movies = await TraktClient(async_get_clientsession(hass), "ID").list_movies(
@@ -142,9 +137,7 @@ async def test_errors(hass: HomeAssistant, aioclient_mock, status, error) -> Non
     assert "SECRET-ID" not in str(raised.value)
 
 
-async def test_a_dropped_connection_is_a_trakt_error(
-    hass: HomeAssistant, aioclient_mock
-) -> None:
+async def test_a_dropped_connection_is_a_trakt_error(hass: HomeAssistant, aioclient_mock) -> None:
     """A connection error is a Trakt error."""
     aioclient_mock.get(URL, exc=aiohttp.ClientError())
     with pytest.raises(TraktError):

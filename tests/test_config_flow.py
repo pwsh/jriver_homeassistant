@@ -420,9 +420,7 @@ async def test_options_flow(
     assert init_integration.options[CONF_DEVICE_ZONES] == ["Player"]
     assert init_integration.options[CONF_EXTRA_FIELDS] == ["Genre"]
     assert init_integration.options[CONF_TRAKT_CLIENT_ID] == "ID"
-    assert init_integration.options[CONF_TIMELINES] == [
-        "Marvel = donxy/marvel-cinematic-universe"
-    ]
+    assert init_integration.options[CONF_TIMELINES] == ["Marvel = donxy/marvel-cinematic-universe"]
 
 
 async def test_options_timelines_rejects_a_bad_line(
@@ -509,14 +507,10 @@ async def test_options_suggests_lists_first_time(
     assert _suggested(result, CONF_TIMELINES) == SUGGESTED_TIMELINES
 
 
-async def test_options_show_the_stored_timelines(
-    hass: HomeAssistant, mock_media_server
-) -> None:
+async def test_options_show_the_stored_timelines(hass: HomeAssistant, mock_media_server) -> None:
     """Stored lines and client ID come back, even no lines at all."""
     for stored in (["Marvel = donxy/marvel"], []):
-        entry = build_entry(
-            options={CONF_TRAKT_CLIENT_ID: "ID", CONF_TIMELINES: stored}
-        )
+        entry = build_entry(options={CONF_TRAKT_CLIENT_ID: "ID", CONF_TIMELINES: stored})
         entry.add_to_hass(hass)
         with patch(TARGET, _loader(mock_media_server)):
             result = await _to_timelines(hass, entry)

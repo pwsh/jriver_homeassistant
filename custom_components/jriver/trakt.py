@@ -134,15 +134,11 @@ class TraktClient:
         items.sort(key=lambda entry: (entry[0], entry[1]))
         return [movie for _, _, movie in items]
 
-    async def _get_page(
-        self, url: URL, page: int, name: str
-    ) -> tuple[list[Any], int | None]:
+    async def _get_page(self, url: URL, page: int, name: str) -> tuple[list[Any], int | None]:
         """Fetch one page of list items and the page count, if Trakt gave one."""
         request = url.with_query(page=page, limit=PAGE_LIMIT)
         try:
-            async with self._session.get(
-                request, headers=self._headers, timeout=TIMEOUT
-            ) as resp:
+            async with self._session.get(request, headers=self._headers, timeout=TIMEOUT) as resp:
                 status = resp.status
                 if status in (401, 403):
                     raise TraktAuthError(f"Trakt refused the client ID ({status})")
@@ -163,9 +159,7 @@ class TraktClient:
                 f"Could not reach Trakt for list {name} ({type(err).__name__})"
             ) from err
         except ValueError as err:
-            raise TraktError(
-                f"Trakt sent a reply that is not JSON for list {name}"
-            ) from err
+            raise TraktError(f"Trakt sent a reply that is not JSON for list {name}") from err
         if not isinstance(body, list):
             raise TraktError(f"Trakt sent a reply that is not a list for {name}")
         _LOGGER.debug("Trakt list %s page %s: %s items", name, page, len(body))
